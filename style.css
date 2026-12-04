@@ -1,97 +1,225 @@
-/* Look of the reply editor. Phone first: big text, big buttons, one column. What should the page look like? */
+/* Look of Latoya's reply editor: big, calm and warm, built for a phone first. What should the page look like? */
 
-* { box-sizing: border-box; } /* Widths include padding and borders, so boxes never spill off the screen: will everything fit? */
+:root { /* Colours and sizes used everywhere, kept in one place: what is the colour scheme? */
+  --plum: #7a3b5e; /* Warm plum, the main colour: what colour are the main buttons and top bar? */
+  --plum-dark: #5e2a47; /* Darker plum for pressed buttons and headings on light backgrounds. */
+  --plum-soft: #f6e9ef; /* Very light rosy plum for chips and highlights. */
+  --cream: #fdf8f3; /* Warm cream page background: what colour is behind everything? */
+  --card: #ffffff; /* White boxes on the cream background. */
+  --ink: #241a1f; /* Almost-black text for strong contrast: is text easy to read? */
+  --muted: #5a4750; /* Softer text for summaries and hints, still high contrast on white. */
+  --line: #e4d6dc; /* Light borders around boxes. */
+  --green: #1f6b3a; /* Deep green for Spara and "Sparat!", dark enough for white text: what colour means "save" and "done"? */
+  --green-soft: #e3f3e8; /* Light green background for good news. */
+  --red: #a12626; /* Deep red for delete and errors. */
+  --red-soft: #fbe6e6; /* Light red background for error boxes. */
+  --yellow-soft: #fff6dc; /* Light yellow for information notes. */
+  --radius: 16px; /* Rounded corners on boxes and buttons: does it look soft and friendly? */
+  --tap: 52px; /* Height of every big button, above the 48px minimum for easy tapping: can she hit it without trying? */
+} /* End of the colour scheme. */
+
+* { box-sizing: border-box; } /* Widths include padding and borders, so nothing spills off the screen: will everything fit? */
+[hidden] { display: none !important; } /* Anything marked hidden really stays hidden, even if a style below says how to show it: is a hidden label or link truly gone? */
+
+html { -webkit-text-size-adjust: 100%; } /* Stop iPhones from resizing text on their own: does the text stay the size we chose? */
 
 body { /* The whole page: what's the base look? */
-  margin: 0; /* No gap around the page edge: does it use the full screen? */
-  font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; /* The phone's own font: does it feel familiar to read? */
-  font-size: 17px; /* Larger than default so it's easy to read on a phone: can she read it without glasses? */
-  line-height: 1.5; /* Space between lines: is long text comfortable to read? */
-  color: #2b2326; /* Very dark brown-grey text: is the text clear but soft? */
-  background: #f7f1ee; /* Warm off-white background, salon feel: what colour is behind the cards? */
+  margin: 0; /* No gap around the page edge. */
+  font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; /* The phone's own font: does it feel familiar? */
+  font-size: 19px; /* Large base text, above the 18px minimum: can she read it without glasses? */
+  line-height: 1.55; /* Generous space between lines: is long text calm to read? */
+  color: var(--ink); /* Dark text. */
+  background: var(--cream); /* Warm cream background. */
 } /* End of the page look. */
 
-.top { /* The bar at the top: how does the header look? */
-  position: sticky; /* Stays at the top while scrolling: can she always reach "Logga ut"? */
-  top: 0; /* Stick to the very top edge. */
-  z-index: 1; /* Sit above the cards when scrolling: will the cards slide under it? */
-  display: flex; /* Lay out the title and buttons in a row: how are they arranged? */
-  align-items: center; /* Line them up vertically in the middle. */
-  justify-content: space-between; /* Title on the left, buttons on the right. */
-  gap: 8px; /* A little space between them. */
-  padding: 10px 16px; /* Breathing room inside the bar. */
-  background: #6b3f4f; /* Deep plum: what colour is the bar? */
-  color: #fff; /* White text on the plum bar. */
+body.editing { padding-bottom: calc(110px + env(safe-area-inset-bottom)); } /* While editing, leave room at the bottom for the fixed Spara bar: is any content hidden behind it? */
+
+.top { /* The coloured bar at the top: how does the header look? */
+  background: var(--plum); /* Warm plum. */
+  color: #fff; /* White text. */
+  padding: calc(14px + env(safe-area-inset-top)) 20px 14px; /* Space inside, plus room for the phone's notch. */
+  text-align: center; /* Title in the middle: does it look calm and simple? */
 } /* End of the top bar look. */
 
-.top h1 { font-size: 19px; margin: 0; } /* Heading size in the bar, no extra space: how big is the title? */
-.top-buttons { display: flex; gap: 8px; } /* The two small buttons side by side: how are they arranged? */
+.top h1 { margin: 0; font-size: 22px; font-weight: 700; letter-spacing: 0.01em; } /* Title size: how big is the page name? */
 
-main { max-width: 640px; margin: 0 auto; padding: 16px; } /* Content column, centred on bigger screens: how wide is the content? */
+main { max-width: 680px; margin: 0 auto; padding: 20px 16px 32px; } /* Content column, centred on bigger screens with side margins on phones: how wide is the content? */
 
-h2 { font-size: 20px; margin: 0 0 8px; } /* Card and screen headings: how big are section titles? */
-.help { color: #5c5156; margin: 0 0 12px; } /* Explanation text, slightly lighter: how do hints look? */
+.loading { text-align: center; color: var(--muted); margin: 48px 0; } /* "Loading…" text in the middle: is something happening? */
 
-.status { padding: 12px 14px; border-radius: 10px; background: #e3f1e6; color: #1e5a2d; font-weight: 600; } /* Green message box for "Saved!": how do good messages look? */
-.status.error { background: #fbe3e3; color: #8a1c1c; } /* Red version for problems: how do error messages look? */
+h2 { font-size: 24px; line-height: 1.3; margin: 0; color: var(--plum-dark); } /* Section headings: how big are titles? */
+h3 { font-size: 20px; margin: 0; } /* Smaller headings inside boxes. */
+p { margin: 0 0 14px; } /* Space under each paragraph. */
 
-.card { /* One topic card: how does a card look? */
-  background: #fff; /* White card on the warm background. */
-  border-radius: 14px; /* Rounded corners: does it look friendly? */
-  padding: 16px; /* Space inside the card. */
-  margin: 0 0 16px; /* Space between cards. */
-  box-shadow: 0 1px 4px rgba(60, 30, 40, 0.12); /* Soft shadow so cards stand out: can she tell cards apart? */
-} /* End of the card look. */
+.panel { /* A white box holding one section: how does a section look? */
+  background: var(--card); /* White inside. */
+  border: 1px solid var(--line); /* Light border. */
+  border-radius: var(--radius); /* Rounded corners. */
+  padding: 20px; /* Plenty of space inside. */
+  margin: 0 0 24px; /* Lots of space between boxes. */
+  box-shadow: 0 2px 8px rgba(94, 42, 71, 0.06); /* Very soft shadow so boxes lift off the background. */
+} /* End of the box look. */
 
-.card.editing { outline: 3px solid #b5838d; } /* Pink outline on the card being edited: which card is open? */
+.section-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin: 0 0 12px; } /* Heading with the "?" button at the right: how are titles laid out? */
 
-.label { display: block; font-size: 14px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.04em; color: #8a6b74; margin: 14px 0 4px; } /* Small headings inside cards like "SVAR PÅ SVENSKA": what part of the card is this? */
-
-.reply { white-space: pre-wrap; margin: 0; overflow-wrap: anywhere; } /* Shows reply text with its line breaks, and breaks long links: does the text look like the email will? */
-
-.chips { display: flex; flex-wrap: wrap; gap: 6px; } /* Keywords as small bubbles that wrap onto new lines: how are trigger words shown? */
-.chip { background: #f1e4e8; color: #6b3f4f; border-radius: 999px; padding: 2px 10px; font-size: 15px; } /* One keyword bubble: how does each word look? */
-
-.links { list-style: none; padding: 0; margin: 0; } /* List of links in the reply, no bullets: how are links listed? */
-.links li { margin: 4px 0; overflow-wrap: anywhere; } /* One link per line, long links break: can she see the whole link? */
-.links a { color: #6b3f4f; } /* Link colour matches the plum theme. */
-
-.note { background: #fdf6e3; border-radius: 10px; padding: 10px 12px; font-size: 15px; margin: 12px 0 0; } /* Yellow info box, e.g. on the booking card: what special rule applies here? */
-
-label { display: block; font-weight: 700; margin: 14px 0 4px; } /* Labels above the edit boxes: what goes in this box? */
-
-input, textarea { /* Text boxes: how do the edit fields look? */
-  width: 100%; /* Full width of the card: is there room to type? */
-  font: inherit; /* Same font and size as the page: is typed text easy to read? */
-  padding: 10px 12px; /* Space inside the box. */
-  border: 1px solid #cdbcc2; /* Soft border: where does the box start and end? */
-  border-radius: 10px; /* Rounded corners to match the cards. */
+.help-button { /* The small round "?" button: how does the help button look? */
+  flex: none; /* Never squeeze it. */
+  width: 44px; height: 44px; /* Round and easy to tap. */
+  border-radius: 50%; /* Perfect circle. */
+  border: 2px solid var(--plum); /* Plum ring. */
   background: #fff; /* White inside. */
-} /* End of the text box look. */
+  color: var(--plum); /* Plum "?". */
+  font: inherit; font-size: 22px; font-weight: 700; /* Big bold "?". */
+  cursor: pointer; /* Hand cursor on computers. */
+} /* End of the help button look. */
 
-textarea { min-height: 140px; resize: vertical; } /* Reply boxes are tall and can be stretched taller: is there room for a whole paragraph? */
-input:focus, textarea:focus { outline: 3px solid #b5838d; border-color: #b5838d; } /* Pink ring around the box she's typing in: where is she typing? */
+.help-button[aria-expanded="true"] { background: var(--plum); color: #fff; } /* Filled when its explanation is open: is the help showing? */
 
-.hint { font-size: 14px; color: #6e6267; margin: 4px 0 0; } /* Small hint under a box: how should she fill it in? */
+.help-text { background: var(--yellow-soft); border-radius: 12px; padding: 12px 14px; margin: 0 0 14px; } /* The one-sentence explanation in a light yellow box: how does help text look? */
 
-.insert-row { display: flex; flex-wrap: wrap; gap: 6px; margin: 6px 0 0; } /* Row of "insert link" buttons under a reply box: how are they laid out? */
-
-.row { display: flex; flex-wrap: wrap; gap: 8px; margin: 16px 0 0; } /* Row of action buttons at the bottom of a card: how are Edit/Delete arranged? */
-
-button { /* All buttons: what's the base button look? */
-  font: inherit; /* Same font as the page. */
-  min-height: 44px; /* At least 44px tall, the size fingers can hit easily: is it easy to tap? */
-  padding: 8px 16px; /* Space inside the button. */
-  border-radius: 10px; /* Rounded corners. */
-  border: 1px solid #6b3f4f; /* Plum border. */
-  background: #fff; /* White inside. */
-  color: #6b3f4f; /* Plum text. */
-  cursor: pointer; /* Hand cursor on computers: does it look clickable? */
+.btn { /* The base big button: how do buttons look? */
+  display: flex; align-items: center; justify-content: center; gap: 8px; /* Text and icon centred. */
+  width: 100%; /* Full width, so it's impossible to miss: is it easy to hit? */
+  min-height: var(--tap); /* At least 52px tall. */
+  padding: 12px 20px; /* Space inside. */
+  margin: 0 0 12px; /* Space under each button. */
+  font: inherit; font-weight: 650; /* Same big font, a little bolder. */
+  border-radius: var(--radius); /* Rounded corners. */
+  border: 2px solid var(--plum); /* Plum border. */
+  background: #fff; /* White inside by default. */
+  color: var(--plum-dark); /* Dark plum text. */
+  text-decoration: none; /* No underline when a link looks like a button. */
+  cursor: pointer; /* Hand cursor on computers. */
 } /* End of the base button look. */
 
-button.primary { background: #6b3f4f; color: #fff; } /* Filled plum button for the main action, e.g. Save: which button matters most? */
-button.danger { border-color: #a33a3a; color: #a33a3a; } /* Red outline for Delete: which button is risky? */
-button.small { min-height: 36px; padding: 4px 10px; font-size: 15px; border-color: #fff; background: transparent; color: #fff; } /* Small white buttons in the top bar: how do header buttons look? */
-button.chip-button { min-height: 36px; padding: 4px 12px; font-size: 15px; } /* Smaller "insert link" buttons: how do link shortcut buttons look? */
-button.wide { width: 100%; } /* Full-width button, e.g. "Add new question": is it easy to hit? */
-button:disabled { opacity: 0.5; cursor: wait; } /* Faded while saving: is something happening? */
+.btn-primary { background: var(--plum); color: #fff; } /* Filled plum button for the main next step. */
+.btn-save { background: var(--green); border-color: var(--green); color: #fff; font-size: 21px; } /* Big green Spara button. */
+.btn-danger { border-color: var(--red); color: var(--red); } /* Red outline for deleting. */
+.btn-danger-fill { background: var(--red); border-color: var(--red); color: #fff; } /* Filled red for the final "Ja, ta bort". */
+.btn-back { justify-content: flex-start; border-color: transparent; background: transparent; padding-left: 4px; margin-bottom: 8px; } /* Quiet "‹ Alla frågor" button at the top: how does she go back? */
+.btn:active { transform: translateY(1px); } /* Tiny press-down when tapped: did the tap register? */
+.btn:disabled { opacity: 0.55; cursor: wait; } /* Faded while saving: is something happening? */
+.btn:focus-visible, .help-button:focus-visible, .row-button:focus-visible, .text-button:focus-visible { outline: 3px solid #d39ab6; outline-offset: 2px; } /* Clear ring for keyboard users. */
+
+.row-list { display: flex; flex-direction: column; gap: 12px; margin: 0 0 20px; } /* The list of question rows on the start page. */
+
+.row-button { /* One big tappable row per question: how does each row look? */
+  display: flex; align-items: center; gap: 14px; /* Icon, text and arrow in a row. */
+  width: 100%; min-height: 76px; /* Tall and full width: easy to tap. */
+  padding: 14px 16px; /* Space inside. */
+  border: 1px solid var(--line); border-radius: var(--radius); /* Soft border and corners. */
+  background: var(--card); /* White. */
+  box-shadow: 0 2px 8px rgba(94, 42, 71, 0.06); /* Soft shadow. */
+  font: inherit; color: inherit; text-align: left; /* Normal text inside the button. */
+  cursor: pointer; /* Hand cursor on computers. */
+} /* End of the row look. */
+
+.row-icon { font-size: 32px; line-height: 1; flex: none; width: 40px; text-align: center; } /* Big emoji on the left: which question is this at a glance? */
+.row-text { flex: 1; min-width: 0; } /* Title and summary take the middle space. */
+.row-title { display: block; font-weight: 700; font-size: 20px; } /* Question name in bold. */
+.row-summary { display: block; color: var(--muted); font-size: 17px; } /* One-line summary under the name. */
+.row-chevron { flex: none; font-size: 28px; color: var(--plum); } /* "›" arrow on the right: tap to open. */
+
+.detail-title { display: flex; align-items: center; gap: 12px; margin: 0 0 20px; } /* Icon and name at the top of an open question. */
+.detail-title .row-icon { font-size: 40px; width: auto; } /* Bigger icon there. */
+
+.chips { display: flex; flex-wrap: wrap; gap: 8px; margin: 0 0 8px; } /* Trigger words as bubbles that wrap onto new lines. */
+.chip { display: inline-flex; align-items: center; gap: 6px; background: var(--plum-soft); color: var(--plum-dark); border-radius: 999px; padding: 6px 14px; font-size: 18px; } /* One word bubble. */
+.chip-remove { border: 0; background: transparent; color: var(--plum-dark); font: inherit; font-size: 22px; line-height: 1; min-width: 36px; min-height: 36px; cursor: pointer; } /* The ✕ that removes a word while editing. */
+
+.email { /* A reply shown like an email: what will the customer read? */
+  white-space: pre-wrap; /* Keep the line breaks. */
+  overflow-wrap: anywhere; /* Never let long text push the page wider. */
+  background: #fbf9fa; /* Very light background, like paper. */
+  border-left: 5px solid var(--plum); /* Plum stripe on the left, like a quoted email. */
+  border-radius: 10px; /* Soft corners. */
+  padding: 14px 16px; /* Space inside. */
+  margin: 0 0 14px; /* Space under it. */
+} /* End of the email look. */
+
+.link-button { /* A link shown as a small button, e.g. "🔗 Prislistan", instead of a long web address: how do links look? */
+  display: inline-block; /* Sits inside the text. */
+  background: var(--plum-soft); /* Rosy background. */
+  color: var(--plum-dark); /* Dark plum text. */
+  border: 1px solid #dcc0cc; /* Thin border. */
+  border-radius: 10px; /* Rounded. */
+  padding: 2px 10px; /* Space inside. */
+  margin: 2px 0; /* A little space above and below when it wraps. */
+  font-weight: 650; /* A bit bold. */
+  text-decoration: none; /* No underline. */
+  white-space: nowrap; /* Keep the label on one line. */
+} /* End of the link button look. */
+
+.note { background: var(--yellow-soft); border-radius: 12px; padding: 12px 14px; font-size: 17px; margin: 0 0 16px; } /* Yellow information box, e.g. on Bokning. */
+.error { background: var(--red-soft); color: var(--red); border-radius: 12px; padding: 12px 14px; font-weight: 600; margin: 0 0 16px; } /* Red problem box: what went wrong? */
+.good { background: var(--green-soft); color: var(--green); border-radius: 12px; padding: 12px 14px; font-weight: 600; margin: 0 0 16px; } /* Green box for good news. */
+
+label, .field-label { display: block; font-weight: 700; font-size: 20px; margin: 0 0 8px; } /* Labels above boxes: what goes in this box? */
+.hint { color: var(--muted); font-size: 17px; margin: 0 0 12px; } /* Small hint text. */
+
+input[type="text"], input[type="password"], textarea { /* Text boxes: how do the edit fields look? */
+  width: 100%; /* Full width. */
+  font: inherit; font-size: 19px; /* Big text, also stops iPhones zooming in. */
+  padding: 14px 16px; /* Lots of space inside. */
+  border: 2px solid #cdb6c1; /* Clear border: where does the box start and end? */
+  border-radius: 12px; /* Rounded. */
+  background: #fff; /* White inside. */
+  color: var(--ink); /* Dark text. */
+  margin: 0 0 12px; /* Space under it. */
+} /* End of the text box look. */
+
+textarea { min-height: 240px; resize: vertical; line-height: 1.5; } /* Reply boxes are tall so the whole answer fits. */
+#test-input { min-height: 120px; } /* The test box is a bit shorter. */
+input:focus, textarea:focus { outline: 3px solid #d39ab6; border-color: var(--plum); } /* Plum ring around the box she's typing in. */
+
+.add-word { display: flex; gap: 8px; } /* Word box and "Lägg till" button side by side. */
+.add-word input { margin: 0; } /* No extra space under the word box. */
+.add-word .btn { width: auto; flex: none; margin: 0; } /* The add button only as wide as its text. */
+
+.insert-links { display: flex; flex-wrap: wrap; gap: 8px; margin: 0 0 12px; } /* Row of "+ Bokningssidan" buttons under a reply box. */
+.insert-links .btn { width: auto; flex: 1 1 auto; margin: 0; min-height: 48px; font-size: 17px; border-width: 1px; } /* Smaller buttons that share the row. */
+
+.steps { display: flex; gap: 8px; margin: 0 0 8px; } /* Progress dots for the editing steps. */
+.step-dot { flex: 1; height: 8px; border-radius: 4px; background: var(--line); } /* One step bar. */
+.step-dot.done { background: var(--plum); } /* Steps reached are filled plum. */
+.step-label { color: var(--muted); font-size: 17px; margin: 0 0 16px; } /* "Steg 2 av 4" text. */
+
+.step-nav { display: flex; gap: 12px; margin: 8px 0 0; } /* "Föregående" and "Nästa" side by side. */
+.step-nav .btn { flex: 1; } /* Equal widths. */
+
+.emoji-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; margin: 0 0 16px; } /* Grid of picture choices: four per row on phones, so it never gets wider than the screen. */
+.emoji-option { min-width: 0; min-height: 56px; padding: 0; font-size: 30px; border: 2px solid var(--line); border-radius: 12px; background: #fff; cursor: pointer; } /* One picture choice, allowed to shrink to fit its column. */
+.emoji-option[aria-pressed="true"] { border-color: var(--plum); background: var(--plum-soft); } /* The chosen picture is highlighted. */
+
+.save-bar { /* The bar that stays at the bottom while editing: where is Spara? */
+  position: fixed; left: 0; right: 0; bottom: 0; /* Pinned to the bottom edge. */
+  background: rgba(253, 248, 243, 0.97); /* Cream, nearly solid, so text behind doesn't show through. */
+  border-top: 1px solid var(--line); /* Thin line above it. */
+  padding: 12px 16px calc(12px + env(safe-area-inset-bottom)); /* Space, plus room for the phone's home bar. */
+  z-index: 5; /* Above everything else. */
+} /* End of the save bar look. */
+.save-bar .btn { max-width: 648px; margin: 0 auto; min-height: 60px; } /* Extra-tall Spara button, same width as the content on big screens. */
+
+.toast { /* The "Sparat! ✓" pop-up: how does the confirmation look? */
+  position: fixed; left: 16px; right: 16px; top: calc(16px + env(safe-area-inset-top)); /* Near the top, across the screen. */
+  max-width: 648px; margin: 0 auto; /* Same width as the content on big screens. */
+  background: var(--green); color: #fff; /* White on green. */
+  font-size: 22px; font-weight: 700; text-align: center; /* Big, bold, centred. */
+  padding: 16px 20px; border-radius: var(--radius); /* Roomy and rounded. */
+  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.18); /* Shadow so it floats above the page. */
+  z-index: 10; /* Above everything. */
+} /* End of the pop-up look. */
+
+.confirm { border: 2px solid var(--red); } /* The "Are you sure?" box gets a red border. */
+
+.bottom { display: flex; justify-content: center; gap: 24px; padding: 8px 16px calc(28px + env(safe-area-inset-bottom)); } /* Small links at the very bottom. */
+.text-button { border: 0; background: transparent; color: var(--muted); font: inherit; font-size: 17px; text-decoration: underline; min-height: 48px; padding: 0 8px; cursor: pointer; } /* Quiet underlined text buttons. */
+body.editing .bottom { display: none; } /* Hide the bottom links while editing so nothing distracts. */
+
+.result-tags { display: flex; flex-wrap: wrap; gap: 8px; margin: 0 0 12px; } /* Which questions the test matched. */
+
+@media (min-width: 720px) { /* Bigger screens like a computer: anything different? */
+  main { padding-top: 32px; } /* A bit more space at the top. */
+  .top h1 { font-size: 24px; } /* Slightly bigger title. */
+  .emoji-grid { grid-template-columns: repeat(6, minmax(0, 1fr)); } /* Room for six pictures per row. */
+} /* End of the big-screen tweaks. */
