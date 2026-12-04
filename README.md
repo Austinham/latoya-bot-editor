@@ -8,7 +8,7 @@ A phone-friendly page where Latoya edits the mail bot's replies without touching
 - **The page talks straight to GitHub.** It reads `answers.json`, shows it as cards, and when she taps *Spara* it saves a new version of the file. Every save shows up in the repo's history with a note like "Ändrat svar: Priser", so any change can be undone.
 - **The login is a key (a GitHub "fine-grained token").** Only that key can change anything. It's locked to the one bot repo, and it can only read and write files: it can't touch settings, passwords (Secrets) or any other repo. The key stays on her phone and is only ever sent to GitHub.
 - **Anyone can open the page, but nobody can do anything without the key.** That's why the page itself can be public.
-- **It's hard to break the bot from here.** The page always writes a valid file. It won't save a card without a name, trigger words of at least 3 letters, and both a Swedish and an English reply. Complaints and "I want the manager" emails are handled in `rules.py`, which the page can't change, so they always reach her.
+- **It's hard to break the bot from here.** The page always writes a valid file. It won't save a card without a name, trigger words of at least 3 letters, and both a Swedish and an English reply. It also blocks everyday trigger words found in almost every email (hej, tack, tid, hi, thanks…) and explains why in Swedish, because one of those would make the bot answer nearly everything. Phrases that contain them, like "ledig tid", are fine. Complaints and "I want the manager" emails are handled in `rules.py`, which the page can't change, so they always reach her.
 
 ## Setup (one time, about 15 minutes)
 
@@ -16,7 +16,7 @@ A phone-friendly page where Latoya edits the mail bot's replies without touching
 2. **Make the key** (on Austin's GitHub account, since the bot repo is his):
    GitHub → profile picture → **Settings** → **Developer settings** → **Personal access tokens** → **Fine-grained tokens** → **Generate new token**.
    - Name: `Mamma – svar-redigerare`
-   - Expiration: the longest option offered. Put a reminder in your calendar a week before it runs out.
+   - Expiration: **No expiration**. This is allowed because the repo is on your personal account; only organisations force a limit. Even so, GitHub deletes a key automatically if it isn't used for a whole year. Each time she opens the page counts as using it. If you'd rather it expire, the longest fixed date is 366 days.
    - Repository access: **Only select repositories** → `latoya-mail-bot`
    - Permissions → Repository permissions → **Contents: Read and write**. Leave everything else at "No access".
    - Generate, then copy the key. GitHub shows it only once.
@@ -26,7 +26,7 @@ A phone-friendly page where Latoya edits the mail bot's replies without touching
 ## If something goes wrong
 
 - **Phone lost or key leaked:** GitHub → Settings → Developer settings → Fine-grained tokens → delete the key. It stops working immediately. Make a new one for her new phone.
-- **"Nyckeln fungerar inte":** the key expired or was deleted. Make a new one (step 2) and paste it in again.
+- **"Din nyckel har gått ut eller fungerar inte längre":** the key expired, was deleted, or wasn't pasted in full. The page logs her out and asks her to get a new key from you. Make a new one (step 2) and paste it in. Her saved replies are safe in the repo.
 - **A change broke something:** open `answers.json` in the repo on github.com → History → pick the last good version and restore it, or ask Claude to.
 - **Austin editing the bot on his PC:** run `git pull` first, because her changes land in the repo, not on the PC.
 

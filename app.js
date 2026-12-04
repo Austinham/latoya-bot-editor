@@ -7,6 +7,12 @@ const FILE_URL = `/repos/${CONFIG.owner}/${CONFIG.repo}/contents/${CONFIG.path}`
 const TOKEN_KEY = "latoyaEditor.token"; // Name under which the login key is remembered on this phone: where is the key kept?
 const LANG_KEY = "latoyaEditor.lang"; // Name under which the chosen page language is remembered: which language did she pick last time?
 const MIN_KEYWORD_LENGTH = 3; // Shortest allowed keyword; shorter ones match far too many emails: how short is too short?
+const BLOCKED_WORDS = [ // Everyday words found in almost every email; as a trigger word, the bot would reply to nearly everything: which words are too common to use alone?
+  "hej", "hejsan", "hallå", "tack", "tackar", "tid", "tider", "mvh", "hälsningar", "hälsning", // Swedish greetings, thanks, sign-offs and "time".
+  "och", "jag", "du", "ni", "vi", "är", "har", "kan", "vill", "mejl", "mail", "fråga", "undrar", // Swedish filler words found in any question.
+  "hi", "hey", "hello", "thanks", "thank", "regards", "time", "email", "question", // English greetings, thanks, sign-offs and "time".
+  "the", "and", "you", "can", "please", "want", "have", // English filler words found in any question.
+]; // End of the blocked words. Longer phrases that contain them, like "ledig tid" or "tid hos", are still allowed.
 
 const QUICK_LINKS = [ // Links she uses often, offered as one-tap buttons while editing: which links does she need most?
   { label: "Bokadirekt", url: "https://www.bokadirekt.se/places/latoya-har-skonhet-59717" }, // The salon's booking page.
@@ -46,7 +52,8 @@ const TEXT = { // Every word the page shows, in Swedish and English: what does e
     saved: "Sparat! Boten använder det nya svaret nästa gång den kollar mejlen.", // Shown after a save.
     deleted: "Borttaget.", // Shown after a delete.
     enterToken: "Klistra in nyckeln först.", // Shown when the key box is empty.
-    badToken: "Nyckeln fungerar inte (fel eller för gammal). Be Austin om en ny.", // Wrong or expired key.
+    badToken: "Din nyckel har gått ut eller fungerar inte längre. Be Austin om en ny nyckel och klistra in den här nedanför. Inget av det du sparat tidigare har försvunnit.", // Expired, deleted or wrongly pasted key.
+    commonWords: "Det här går inte att använda som ord för boten: {words}. Sådana ord finns i nästan alla mejl (folk skriver \"Hej\", \"Tack\" och \"tid\" hela tiden), så boten skulle svara på nästan allt med det här svaret. Välj ord som bara används när någon frågar just om det här, t.ex. \"presentkort\" i stället för \"tack\". Längre uttryck som \"ledig tid\" går bra.", // Why everyday words are blocked.
     noAccess: "Nyckeln har inte tillgång till svaren. Be Austin kolla den.", // Key can't see the repo.
     noWrite: "Nyckeln får läsa men inte spara. Be Austin ge den rätt att skriva.", // Key is read-only.
     conflict: "Svaren ändrades någon annanstans samtidigt. Kopiera din text, ladda om sidan och försök igen.", // Someone else saved first.
@@ -94,7 +101,8 @@ const TEXT = { // Every word the page shows, in Swedish and English: what does e
     saved: "Saved! The bot uses the new reply next time it checks the email.", // Shown after a save.
     deleted: "Deleted.", // Shown after a delete.
     enterToken: "Paste the key first.", // Shown when the key box is empty.
-    badToken: "The key doesn't work (wrong or expired). Ask Austin for a new one.", // Wrong or expired key.
+    badToken: "Your key has expired or no longer works. Ask Austin for a new key and paste it below. Nothing you saved before has been lost.", // Expired, deleted or wrongly pasted key.
+    commonWords: "These can't be used as trigger words: {words}. Words like these are in almost every email (people write \"Hi\", \"Thanks\" and \"time\" all the time), so the bot would send this reply to nearly everything. Pick words that are only used when someone asks about this exact thing, e.g. \"gift card\" instead of \"thanks\". Longer phrases like \"available time\" are fine.", // Why everyday words are blocked.
     noAccess: "The key can't reach the replies. Ask Austin to check it.", // Key can't see the repo.
     noWrite: "The key can read but not save. Ask Austin to give it write access.", // Key is read-only.
     conflict: "The replies were changed somewhere else at the same time. Copy your text, reload the page and try again.", // Someone else saved first.
@@ -359,6 +367,8 @@ function readForm(fields) { // Reads and cleans what she typed: what are the new
 function checkForm(values) { // Checks the values before saving: is anything missing or risky?
   if (!values.title) return t("needTitle"); // No name.
   if (values.keywords.length === 0) return t("needKeywords"); // No keywords.
+  const common = values.keywords.filter((word) => BLOCKED_WORDS.includes(word)); // Keywords that are everyday words found in almost every email; checked first because it gives the clearest explanation.
+  if (common.length) return t("commonWords").replace("{words}", common.map((word) => "\"" + word + "\"").join(", ")); // Name them and explain why they can't be used.
   const short = values.keywords.filter((word) => word.length < MIN_KEYWORD_LENGTH); // Keywords that are too short.
   if (short.length) return t("shortKeywords") + short.join(", "); // Name them.
   if (!values.sv || !values.en) return t("needBoth"); // A language is missing; the bot skips such topics.
