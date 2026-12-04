@@ -42,3 +42,5 @@ A phone-friendly page where Latoya edits the mail bot's replies without touching
 ## Changing the page
 
 `app.js` has the repo name at the top (`CONFIG`), the one-tap links (`LINKS`), and every Swedish and English text (`TEXT`). The page is Swedish by default and has an *In English* link at the bottom.
+
+When you change `style.css` or `app.js`, also change the `?v=` date on their two lines in `index.html`. Browsers keep their saved copy of these files for up to 10 minutes; a new date makes them fetch the new files straight away.
