@@ -4,15 +4,16 @@ A phone-friendly page where Latoya edits the mail bot's replies without touching
 
 ## What she sees
 
-- **Start page:** a "🔍 Testa boten" box at the top. She types a pretend customer email and sees exactly what the bot would answer. Nothing is sent or saved. Below it is one big row per kind of question, each with an icon and a one-line summary.
-- **An open question:** "När kunden skriver…" shows the words that trigger it, and "…svarar boten:" shows the Swedish reply. Links appear as named buttons such as "Prislistan", never as long addresses. The English reply is behind "Visa engelska svaret".
-- **Editing in four steps:** name and picture → the customer's words → the reply → the English reply. One big box at a time, with a green **Spara** pinned to the bottom of the screen and a "Sparat! ✓" pop-up afterwards. If something is missing, Spara jumps to that step and explains why.
+- **Start page:** a "Testa boten" box at the top. She types a pretend customer email and sees the answer as a short text-message conversation: the customer in a white bubble, the bot in a soft blush one. Nothing is sent or saved. Below it is one big row per kind of question, each with a line icon and a one-line summary.
+- **An open question:** "När kunden skriver…" shows the words that trigger it, and "…svarar boten:" shows the Swedish reply. Links appear as named, underlined links such as "Prislistan", never as long addresses. The English reply is behind "Visa engelska svaret".
+- **Editing in four steps:** name and icon → the customer's words → the reply → the English reply. One big box at a time, with a green **Spara** pinned to the bottom of the screen and a "Sparat!" pop-up with a tick afterwards. If something is missing, Spara jumps to that step and explains why.
 - **Help:** each section has a small "?" that explains it in one sentence.
 - The phone's back button works. If she has unsaved changes, it asks before throwing them away.
+- **Look:** calm and elegant, in the spirit of ceciliebahnsen.com without copying its layout. It has a warm white page with soft blush and warm neutral tones, plenty of white space, hairline dividers instead of boxes, and thin line icons (no emoji anywhere). The salon's name sits at the top as a widely spaced serif wordmark. Text is 19px with dark, high-contrast ink, and buttons are at least 58px tall. Fonts are served from `fonts/` under their free OFL licences: Atkinson Hyperlegible Next for everything she reads (built for low vision) and Cormorant Garamond for the wordmark only. Every colour pair passes WCAG AA contrast, and animations switch off if her phone asks for less motion.
 
 ## How it works, in plain words
 
-- **The page is just three files** (`index.html`, `style.css`, `app.js`). There's no server or database, and no password inside the page. GitHub Pages hosts it for free.
+- **The page is just three files and a font** (`index.html`, `style.css`, `app.js`, `fonts/`). There's no server or database, and no password inside the page. GitHub Pages hosts it for free.
 - **The page talks straight to GitHub.** It reads `answers.json`, shows it as cards, and when she taps *Spara* it saves a new version of the file. Every save shows up in the repo's history with a note like "Ändrat svar: Priser", so any change can be undone.
 - **The login is a key (a GitHub "fine-grained token").** Only that key can change anything. It's locked to the one bot repo, and it can only read and write files: it can't touch settings, passwords (Secrets) or any other repo. The key stays on her phone and is only ever sent to GitHub.
 - **Anyone can open the page, but nobody can do anything without the key.** That's why the page itself can be public.
@@ -40,4 +41,4 @@ A phone-friendly page where Latoya edits the mail bot's replies without touching
 
 ## Changing the page
 
-`app.js` has the repo name at the top (`CONFIG`), the one-tap links (`QUICK_LINKS`), and every Swedish and English text (`TEXT`). The page is Swedish by default and has an *English* button in the top bar.
+`app.js` has the repo name at the top (`CONFIG`), the one-tap links (`LINKS`), and every Swedish and English text (`TEXT`). The page is Swedish by default and has an *In English* link at the bottom.

@@ -1,4 +1,4 @@
-// Reply editor for Latoya's mail bot: shows each kind of question as a big row, lets her test the bot, and saves her changes to answers.json in the private GitHub repo. What does this file do?
+// Reply editor for Latoya's mail bot: shows each kind of question as a short conversation, lets her test the bot, and saves her changes to answers.json in the private GitHub repo. What does this file do?
 "use strict"; // Makes the browser stricter about mistakes in this code: will typos show up as errors instead of silently misbehaving?
 
 const CONFIG = { owner: "Austinham", repo: "latoya-mail-bot", branch: "main", answersPath: "answers.json", fixedPath: "fixed.json" }; // Which repo, branch and files hold the bot's texts: where are the replies stored?
@@ -7,6 +7,7 @@ const TOKEN_KEY = "latoyaEditor.token"; // Name under which the key is remembere
 const LANG_KEY = "latoyaEditor.lang"; // Name under which the chosen page language is remembered: which language did she pick last time?
 const MIN_KEYWORD_LENGTH = 3; // Shortest allowed trigger word; shorter ones match far too many emails: how short is too short?
 const STEP_COUNT = 4; // Editing has four steps: name, words, Swedish reply, English reply: how many steps are there?
+const TYPING_MS = 700; // How long the "bot is writing" dots show before a test answer appears: how long is the pause?
 const BLOCKED_WORDS = [ // Everyday words found in almost every email; as a trigger word the bot would reply to nearly everything: which words are too common to use alone?
   "hej", "hejsan", "hallå", "tack", "tackar", "tid", "tider", "mvh", "hälsningar", "hälsning", // Swedish greetings, thanks, sign-offs and "time".
   "och", "jag", "du", "ni", "vi", "är", "har", "kan", "vill", "mejl", "mail", "fråga", "undrar", // Swedish filler words found in any question.
@@ -18,94 +19,138 @@ const LINKS = [ // Links she uses often, shown as named buttons instead of long 
   { label: "Prislistan", url: "https://latoya.se/priser/" }, // The price list.
   { label: "Utbildningssidan", url: "https://latoya.se/utbildning/" }, // The courses page.
 ]; // End of the named links.
-const ICONS = ["📅", "💰", "🔄", "📍", "🕐", "💇‍♀️", "🎓", "🎁", "💅", "✂️", "📞", "💬"]; // Pictures she can choose for a question: which icons are offered?
-const DEFAULT_ICON = "💬"; // Picture used when none is chosen: what does a new question show?
+const ICON_SHAPES = { // Thin line icons, drawn on a 24×24 grid: lines ("d"), circles ("c": x, y, radius) and rectangles ("r": x, y, width, height, rounding). Which shapes make each icon?
+  calendar: { r: [[3, 5, 18, 16, 2]], d: ["M3 10h18", "M8 3v4", "M16 3v4"] }, // A calendar page, for booking.
+  tag: { d: ["M20.6 13.4l-7.2 7.2a1.5 1.5 0 0 1-2.1 0L3 12.3V3h9.3l8.3 8.3a1.5 1.5 0 0 1 0 2.1z"], c: [[7.5, 7.5, 1.3]] }, // A price tag, for prices.
+  refresh: { d: ["M20 11a8 8 0 0 0-14.3-4.9L4 8", "M4 3v5h5", "M4 13a8 8 0 0 0 14.3 4.9L20 16", "M20 21v-5h-5"] }, // Two turning arrows, for moving a time.
+  pin: { d: ["M12 21s-7-6.2-7-11.5a7 7 0 0 1 14 0C19 14.8 12 21 12 21z"], c: [[12, 9.5, 2.5]] }, // A map pin, for the address.
+  clock: { c: [[12, 12, 9]], d: ["M12 7v5l3 2"] }, // A clock, for opening hours.
+  scissors: { c: [[6, 6, 3], [6, 18, 3]], d: ["M20 4L8.1 15.9", "M14.5 14.5L20 20", "M8.1 8.1L12 12"] }, // Scissors, for hair.
+  cap: { d: ["M2 9l10-5 10 5-10 5z", "M6 11v5c0 1.7 2.7 3 6 3s6-1.3 6-3v-5", "M22 9v6"] }, // A graduation cap, for courses.
+  gift: { r: [[3, 8, 18, 4, 1], [5, 12, 14, 9, 1]], d: ["M12 8v13", "M12 8S10.5 3.5 8 4.5 9 8 12 8", "M12 8s1.5-4.5 4-3.5S15 8 12 8"] }, // A present, for gift cards.
+  sparkle: { d: ["M12 3l1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8z", "M19 16v4", "M17 18h4"] }, // A sparkle, for beauty and nails.
+  phone: { d: ["M22 16.9v3a2 2 0 0 1-2.2 2 19.8 19.8 0 0 1-8.6-3.1 19.5 19.5 0 0 1-6-6A19.8 19.8 0 0 1 2.1 4.2 2 2 0 0 1 4.1 2h3a2 2 0 0 1 2 1.7c.1.9.4 1.8.7 2.7a2 2 0 0 1-.5 2.1L8 9.8a16 16 0 0 0 6 6l1.3-1.3a2 2 0 0 1 2.1-.4c.9.3 1.8.6 2.7.7a2 2 0 0 1 1.7 2z"] }, // A phone, for calls.
+  chat: { d: ["M21 12a8 8 0 0 1-11.6 7.1L4 20l1-4.6A8 8 0 1 1 21 12z"] }, // A speech bubble, for anything else.
+  heart: { d: ["M12 20s-7.5-4.6-9.2-9.3C1.7 7.5 3.8 4.5 7 4.5c2 0 3.6 1.1 5 3 1.4-1.9 3-3 5-3 3.2 0 5.3 3 4.2 6.2C19.5 15.4 12 20 12 20z"] }, // A heart, for care and thanks.
+  plus: { d: ["M12 5v14", "M5 12h14"] }, // Plus, for adding.
+  back: { d: ["M15 18l-6-6 6-6"] }, // Arrow pointing back.
+  forward: { d: ["M9 18l6-6-6-6"] }, // Arrow pointing forward.
+  pencil: { d: ["M16.5 3.5a2.1 2.1 0 0 1 3 3L8 18l-4 1 1-4z", "M14 6l3 3"] }, // A pencil, for editing.
+  link: { d: ["M10 14a4.5 4.5 0 0 0 6.4 0l3.2-3.2a4.5 4.5 0 0 0-6.4-6.4L12 5.6", "M14 10a4.5 4.5 0 0 0-6.4 0l-3.2 3.2a4.5 4.5 0 0 0 6.4 6.4l1.2-1.2"] }, // Chain links, for web links.
+  check: { d: ["M4.5 12.5l5 5 10-11"] }, // A tick, for "done".
+  close: { d: ["M6 6l12 12", "M18 6L6 18"] }, // A cross, for removing.
+}; // End of the icon shapes.
+const TOPIC_ICONS = [ // The icons she can choose for a question, with names screen readers say: which icons are offered?
+  { name: "calendar", sv: "Kalender", en: "Calendar" }, // Booking.
+  { name: "tag", sv: "Prislapp", en: "Price tag" }, // Prices.
+  { name: "refresh", sv: "Pilar runt", en: "Arrows" }, // Cancel or move.
+  { name: "pin", sv: "Kartnål", en: "Map pin" }, // Address.
+  { name: "clock", sv: "Klocka", en: "Clock" }, // Hours.
+  { name: "scissors", sv: "Sax", en: "Scissors" }, // Hair.
+  { name: "cap", sv: "Studentmössa", en: "Graduation cap" }, // Courses.
+  { name: "gift", sv: "Present", en: "Gift" }, // Gift cards.
+  { name: "sparkle", sv: "Glitter", en: "Sparkle" }, // Beauty.
+  { name: "phone", sv: "Telefon", en: "Phone" }, // Calls.
+  { name: "chat", sv: "Pratbubbla", en: "Speech bubble" }, // Anything else.
+  { name: "heart", sv: "Hjärta", en: "Heart" }, // Care.
+]; // End of the choices.
+const DEFAULT_ICON = "chat"; // Icon used when none is chosen: what does a new question show?
+const OLD_ICONS = { "📅": "calendar", "💰": "tag", "🔄": "refresh", "📍": "pin", "🕐": "clock", "💇‍♀️": "scissors", "🎓": "cap", "🎁": "gift", "💅": "sparkle", "✂️": "scissors", "📞": "phone", "💬": "chat" }; // Earlier versions stored emoji pictures; each maps to its line icon: what did an old picture mean?
+const iconName = (value) => (TOPIC_ICONS.some((item) => item.name === value) ? value : OLD_ICONS[value] || DEFAULT_ICON); // The line icon for a stored value, old or new: which icon should a question show?
 const URL_PATTERN = /https?:\/\/[^\s<>"[\]]+/g; // Finds web addresses in a reply: where are the links in the text?
+const REDUCED_MOTION = window.matchMedia("(prefers-reduced-motion: reduce)"); // Whether her phone asks for less movement: should animations be skipped?
 
-const TEXT = { // Every word the page shows, in everyday Swedish and English: what does each button and message say?
+const TEXT = { // Every word the page shows, in everyday Swedish and English, with proper quotation marks: what does each button and message say?
   sv: { // Swedish texts.
     appTitle: "Latoyas mejlbot", // Page heading.
-    loading: "Hämtar svaren …", // Shown while loading.
+    skip: "Hoppa till innehållet", // Skip link for keyboard users.
+    loading: "Hämtar svaren…", // Shown while loading.
     logout: "Logga ut", // Log-out link.
     otherLang: "In English", // Language link shows the other language.
     welcome: "Välkommen!", // Login heading.
     loginHelp: "Klistra in nyckeln du fick av Austin. Du behöver bara göra det en gång på den här telefonen.", // Login explanation.
-    keyLabel: "Nyckel", // Label above the key box.
+    keyLabel: "Din nyckel", // Label above the key box.
+    keyPlaceholder: "Klistra in nyckeln här…", // Example text in the key box.
     loginButton: "Logga in", // Login button.
-    enterKey: "Klistra in nyckeln först.", // Empty key box.
+    enterKey: "Rutan är tom. Klistra in nyckeln du fick av Austin och tryck på Logga in.", // Empty key box.
     badToken: "Din nyckel har gått ut eller fungerar inte längre. Be Austin om en ny nyckel och klistra in den här nedanför. Inget av det du sparat tidigare har försvunnit.", // Expired, deleted or wrongly pasted key.
     noAccess: "Nyckeln kommer inte åt svaren. Be Austin titta på den.", // Key can't see the files.
     noWrite: "Nyckeln får titta men inte spara. Be Austin ändra den så att den får spara.", // Read-only key.
-    conflict: "Svaren ändrades på ett annat ställe samtidigt. Kopiera gärna din text, ladda om sidan och försök igen.", // Someone else saved first.
-    loadFailed: "Det gick inte att hämta svaren just nu.", // Loading failed.
+    conflict: "Svaren ändrades på ett annat ställe samtidigt. Kopiera din text, ladda om sidan och försök igen.", // Someone else saved first.
+    loadFailed: "Det gick inte att hämta svaren just nu. Kolla internet och tryck på Försök igen.", // Loading failed.
     tryAgain: "Försök igen", // Retry button.
-    saveFailed: "Det gick inte att spara. Försök igen om en liten stund.", // Saving failed.
+    saveFailed: "Det gick inte att spara. Vänta en liten stund och tryck på Spara igen.", // Saving failed.
     offline: "Ingen internetkontakt just nu. Kolla wifi eller mobildata och försök igen.", // No internet.
-    testTitle: "🔍 Testa boten", // Test box heading.
-    testHelp: "Skriv ett påhittat kundmejl och se exakt vad boten skulle svara. Inget skickas och inget sparas.", // Test box "?" explanation.
-    testHint: "Skriv som en kund skulle skriva. Inget skickas.", // Hint above the test box.
-    testPlaceholder: "T.ex. Hej! Vad kostar en klippning?", // Grey example text in the empty test box.
+    testTitle: "Testa boten", // Test heading.
+    testHelp: "Skriv ett påhittat kundmejl och se exakt vad boten skulle svara. Inget skickas och inget sparas.", // Test "?" explanation.
+    testLabel: "Skriv som en kund:", // Label above the test box.
+    testPlaceholder: "T.ex. Hej! Vad kostar en klippning…", // Example text in the empty test box.
     testButton: "Testa", // Test button.
-    testEmpty: "Skriv något i rutan först.", // Empty test box.
+    testEmpty: "Rutan är tom. Skriv ett påhittat kundmejl och tryck på Testa.", // Empty test box.
     testUnavailable: "Testet fungerar inte just nu. Allt annat fungerar som vanligt.", // Fixed texts couldn't load.
-    testAnswerSv: "Boten skulle svara så här (på svenska):", // Result heading, Swedish reply.
-    testAnswerEn: "Boten skulle svara så här (på engelska, eftersom mejlet verkar vara på engelska):", // Result heading, English reply.
+    customerSays: "Kunden", // Label over the customer's bubble.
+    botSays: "Boten svarar", // Label over the bot's bubble.
+    botSaysEn: "Boten svarar på engelska", // Label when the reply is English.
     testMatched: "Boten kände igen:", // Label before the matched questions.
-    testHandoff: "Det här låter som ett klagomål eller att kunden vill prata med dig. Boten skickar bara det här korta svaret och markerar mejlet så att du ser det:", // Hand-off result.
+    testHandoff: "Det här låter som ett klagomål eller att kunden vill prata med dig. Boten skickar bara det här korta svaret och markerar mejlet så att du ser det.", // Hand-off result.
     testUnknown: "Boten känner inte igen frågan. Den svarar inte, utan markerar mejlet så att du ser det och kan svara själv.", // No match result.
     testNothingSent: "Inget skickades. Det här var bara ett test.", // Reassurance under every result.
+    typing: "Boten skriver…", // Screen-reader text for the dots.
     listTitle: "Frågor boten kan svara på", // List heading.
     listHelp: "Varje rad är en sorts fråga från kunder. Tryck på en rad för att se eller ändra svaret.", // List "?" explanation.
-    addTopic: "+ Lägg till en ny fråga", // Add button.
-    noTopics: "Inga frågor ännu. Tryck på knappen nedanför för att lägga till en.", // Empty list.
-    back: "‹ Alla frågor", // Back button on an open question.
+    addTopic: "Lägg till en ny fråga", // Add button.
+    noTopics: "Inga frågor ännu. Tryck på ”Lägg till en ny fråga” för att börja.", // Empty list.
+    back: "Alla frågor", // Back link on an open question.
     whenTitle: "När kunden skriver…", // Trigger words heading.
     whenHelp: "Om ett mejl innehåller något av de här orden svarar boten med svaret nedanför.", // Trigger words "?" explanation.
     whenHint: "Det räcker att ett av orden finns med i mejlet.", // Hint under the words.
     replyTitle: "…svarar boten:", // Reply heading.
-    replyHelp: "Det här är texten kunden får. \"Hej! Tack för ditt mejl.\" och signaturen läggs till automatiskt.", // Reply "?" explanation.
+    replyHelp: "Det här är texten kunden får. ”Hej! Tack för ditt mejl.” och signaturen läggs till automatiskt.", // Reply "?" explanation.
     showEnglish: "Visa engelska svaret", // English toggle, closed.
     hideEnglish: "Dölj engelska svaret", // English toggle, open.
-    englishTitle: "Svar till kunder som skriver på engelska", // English reply heading.
+    englishTitle: "Till kunder som skriver på engelska", // English reply heading.
     englishHelp: "Boten skickar det här i stället när kunden har skrivit på engelska.", // English reply "?" explanation.
-    edit: "✏️ Ändra", // Edit button.
+    edit: "Ändra svaret", // Edit button.
     deleteTopic: "Ta bort frågan", // Delete button.
-    confirmDelete: "Vill du ta bort \"{title}\"? Boten slutar då svara på den sortens frågor.", // Delete question.
+    confirmDelete: "Vill du ta bort ”{title}”? Boten slutar då svara på den sortens frågor.", // Delete question.
     yesDelete: "Ja, ta bort", // Confirm delete.
     noKeep: "Nej, behåll den", // Cancel delete.
-    deleted: "Borttaget ✓", // After deleting.
-    saved: "Sparat! ✓", // After saving.
+    deleted: "Borttaget", // After deleting.
+    saved: "Sparat!", // After saving.
     bookingNote: "Om kunden nämner Latoya, Cintia eller Rosemary skickar boten den personens egen bokningssida i stället.", // Special booking rule.
     cancelNote: "När någon vill avboka eller flytta en tid skickas bara det här svaret, inte bokningssvaret.", // Special cancel rule.
-    cancelEdit: "✕ Avbryt utan att spara", // Leave editing.
+    cancelEdit: "Avbryt utan att spara", // Leave editing.
     confirmCancel: "Vill du sluta utan att spara? Det du har ändrat försvinner.", // Leave with changes question.
     yesDiscard: "Ja, sluta utan att spara", // Confirm leaving.
     noContinue: "Nej, fortsätt ändra", // Keep editing.
-    stepOf: "Steg {n} av {total}: {name}", // Step label.
-    stepNames: ["Namn", "Kundens ord", "Svaret", "Engelska svaret"], // Step names.
-    previous: "‹ Föregående", // Previous step.
-    next: "Nästa ›", // Next step.
+    stepOf: "Steg {n} av {total}", // Step label.
+    previous: "Föregående", // Previous step.
+    next: "Nästa", // Next step.
     save: "Spara", // Save button.
-    saving: "Sparar …", // While saving.
-    nameLabel: "Vad ska frågan heta?", // Name box label.
-    namePlaceholder: "T.ex. Presentkort", // Example name.
-    iconLabel: "Välj en bild", // Icon picker label.
-    summaryLabel: "Kort beskrivning (visas i listan)", // Summary box label.
-    summaryHint: "T.ex. \"skickar prislistan\". Får vara tom.", // Summary hint.
-    wordsHint: "Lägg till ord som kunder använder när de frågar om det här. Det räcker att ett av orden finns med i mejlet. \"pris\" hittar även \"priser\".", // Words step hint.
-    wordPlaceholder: "Skriv ett ord", // Word box example.
+    saving: "Sparar…", // While saving.
+    nameTitle: "Vad ska frågan heta?", // Step 1 heading.
+    nameHelp: "Namnet och symbolen syns bara här i listan, aldrig för kunderna.", // Step 1 "?" explanation.
+    nameLabel: "Namn", // Name box label.
+    namePlaceholder: "T.ex. Presentkort…", // Example name.
+    iconLabel: "Välj en symbol", // Icon picker label.
+    summaryLabel: "Kort beskrivning (får vara tom)", // Summary box label.
+    summaryPlaceholder: "T.ex. berättar om presentkort…", // Example summary.
+    wordsHint: "Lägg till ord som kunder använder när de frågar om det här. ”pris” hittar även ”priser”.", // Words step hint.
+    wordLabel: "Nytt ord", // Label for the word box.
+    wordPlaceholder: "Skriv ett ord…", // Example in the word box.
     addWord: "Lägg till", // Add word button.
-    removeWord: "Ta bort ordet {word}", // Screen-reader label for ✕.
+    removeWord: "Ta bort ordet {word}", // Screen-reader label for the cross.
     replyHint: "Skriv svaret som kunden ska få. Hälsningen och signaturen läggs till automatiskt.", // Swedish reply hint.
-    englishHint: "Skriv samma svar på engelska. Det skickas till kunder som skriver på engelska.", // English reply hint.
-    insertLink: "Lägg in en länk:", // Link buttons label.
-    needTitle: "Skriv ett namn på frågan.", // Missing name.
-    needWords: "Lägg till minst ett ord som kunden kan skriva.", // Missing words.
+    englishHint: "Skriv samma svar på engelska.", // English reply hint.
+    insertLink: "Lägg in en länk där du skriver:", // Link buttons label.
+    needTitle: "Frågan behöver ett namn. Skriv det i rutan ”Namn”.", // Missing name.
+    needWords: "Boten behöver minst ett ord att leta efter. Skriv ett ord och tryck på ”Lägg till”.", // Missing words.
     shortWords: "Det här ordet är för kort och skulle hittas i för många mejl: {words}. Skriv minst 3 bokstäver.", // Too-short words.
-    commonWords: "Det här går inte att använda som ord för boten: {words}. Sådana ord finns i nästan alla mejl (folk skriver \"Hej\", \"Tack\" och \"tid\" hela tiden), så boten skulle svara på nästan allt med det här svaret. Välj ord som bara används när någon frågar just om det här, t.ex. \"presentkort\" i stället för \"tack\". Längre uttryck som \"ledig tid\" går bra.", // Everyday words.
-    needSv: "Skriv svaret på svenska.", // Missing Swedish.
-    needEn: "Skriv svaret på engelska också. Boten behöver båda.", // Missing English.
-    brokenLink: "En länk i texten ser trasig ut (en hakparentes [ ] saknas). Ta bort den och lägg in länken igen med knapparna.", // Broken link tag.
+    commonWords: "Det här går inte att använda som ord för boten: {words}. Sådana ord finns i nästan alla mejl (folk skriver ”Hej”, ”Tack” och ”tid” hela tiden), så boten skulle svara på nästan allt med det här svaret. Välj ord som bara används när någon frågar just om det här, t.ex. ”presentkort” i stället för ”tack”. Längre uttryck som ”ledig tid” går bra.", // Everyday words.
+    needSv: "Svaret är tomt. Skriv vad boten ska svara.", // Missing Swedish.
+    needEn: "Det engelska svaret är tomt. Boten behöver båda, så skriv samma svar på engelska.", // Missing English.
+    brokenLink: "En länk i texten ser trasig ut (en hakparentes [ ] saknas). Ta bort den och lägg in länken igen med knapparna under rutan.", // Broken link tag.
+    helpFor: "Vad betyder ”{title}”?", // Screen-reader label for "?".
     commitNew: "Ny fråga: ", // Save note, new.
     commitEdit: "Ändrat svar: ", // Save note, edit.
     commitDelete: "Tog bort fråga: ", // Save note, delete.
@@ -115,87 +160,94 @@ const TEXT = { // Every word the page shows, in everyday Swedish and English: wh
   }, // End of Swedish.
   en: { // English texts, same keys.
     appTitle: "Latoya's mail bot", // Page heading.
-    loading: "Loading the replies …", // Shown while loading.
+    skip: "Skip to content", // Skip link.
+    loading: "Loading the replies…", // Shown while loading.
     logout: "Log out", // Log-out link.
     otherLang: "På svenska", // Language link shows the other language.
     welcome: "Welcome!", // Login heading.
     loginHelp: "Paste the key you got from Austin. You only need to do this once on this phone.", // Login explanation.
-    keyLabel: "Key", // Label above the key box.
+    keyLabel: "Your key", // Label above the key box.
+    keyPlaceholder: "Paste the key here…", // Example text in the key box.
     loginButton: "Log in", // Login button.
-    enterKey: "Paste the key first.", // Empty key box.
+    enterKey: "The box is empty. Paste the key you got from Austin and tap Log in.", // Empty key box.
     badToken: "Your key has expired or no longer works. Ask Austin for a new key and paste it below. Nothing you saved before has been lost.", // Expired, deleted or wrongly pasted key.
     noAccess: "The key can't reach the replies. Ask Austin to look at it.", // Key can't see the files.
     noWrite: "The key can look but not save. Ask Austin to change it so it can save.", // Read-only key.
     conflict: "The replies were changed somewhere else at the same time. Copy your text, reload the page and try again.", // Someone else saved first.
-    loadFailed: "Couldn't load the replies right now.", // Loading failed.
+    loadFailed: "Couldn't load the replies right now. Check the internet and tap Try again.", // Loading failed.
     tryAgain: "Try again", // Retry button.
-    saveFailed: "Couldn't save. Please try again in a moment.", // Saving failed.
+    saveFailed: "Couldn't save. Wait a moment and tap Save again.", // Saving failed.
     offline: "No internet right now. Check wifi or mobile data and try again.", // No internet.
-    testTitle: "🔍 Test the bot", // Test box heading.
-    testHelp: "Write a pretend customer email and see exactly what the bot would reply. Nothing is sent or saved.", // Test box "?" explanation.
-    testHint: "Write like a customer would. Nothing is sent.", // Hint above the test box.
-    testPlaceholder: "E.g. Hi! How much is a haircut?", // Grey example text.
+    testTitle: "Test the bot", // Test heading.
+    testHelp: "Write a pretend customer email and see exactly what the bot would reply. Nothing is sent or saved.", // Test "?" explanation.
+    testLabel: "Write like a customer:", // Label above the test box.
+    testPlaceholder: "E.g. Hi! How much is a haircut…", // Example text.
     testButton: "Test", // Test button.
-    testEmpty: "Write something in the box first.", // Empty test box.
+    testEmpty: "The box is empty. Write a pretend customer email and tap Test.", // Empty test box.
     testUnavailable: "The test isn't working right now. Everything else works as usual.", // Fixed texts couldn't load.
-    testAnswerSv: "The bot would reply like this (in Swedish):", // Result heading, Swedish reply.
-    testAnswerEn: "The bot would reply like this (in English, since the email looks English):", // Result heading, English reply.
+    customerSays: "Customer", // Label over the customer's bubble.
+    botSays: "The bot replies in Swedish", // Label over the bot's bubble.
+    botSaysEn: "The bot replies in English", // Label when the reply is English.
     testMatched: "The bot recognised:", // Label before the matched questions.
-    testHandoff: "This sounds like a complaint or the customer wants to talk to you. The bot only sends this short reply and marks the email so you see it:", // Hand-off result.
+    testHandoff: "This sounds like a complaint or the customer wants to talk to you. The bot only sends this short reply and marks the email so you see it.", // Hand-off result.
     testUnknown: "The bot doesn't recognise the question. It won't reply, but marks the email so you see it and can answer yourself.", // No match result.
     testNothingSent: "Nothing was sent. This was only a test.", // Reassurance.
+    typing: "The bot is writing…", // Screen-reader text for the dots.
     listTitle: "Questions the bot can answer", // List heading.
     listHelp: "Each row is one kind of customer question. Tap a row to see or change the reply.", // List "?" explanation.
-    addTopic: "+ Add a new question", // Add button.
-    noTopics: "No questions yet. Tap the button below to add one.", // Empty list.
-    back: "‹ All questions", // Back button.
+    addTopic: "Add a new question", // Add button.
+    noTopics: "No questions yet. Tap “Add a new question” to start.", // Empty list.
+    back: "All questions", // Back link.
     whenTitle: "When the customer writes…", // Trigger words heading.
     whenHelp: "If an email contains any of these words, the bot replies with the answer below.", // Trigger words "?" explanation.
     whenHint: "One of the words in the email is enough.", // Hint under the words.
     replyTitle: "…the bot replies:", // Reply heading.
-    replyHelp: "This is the text the customer gets. \"Hi! Thanks for your email.\" and the signature are added automatically.", // Reply "?" explanation.
+    replyHelp: "This is the text the customer gets. “Hi! Thanks for your email.” and the signature are added automatically.", // Reply "?" explanation.
     showEnglish: "Show the English reply", // English toggle, closed.
     hideEnglish: "Hide the English reply", // English toggle, open.
-    englishTitle: "Reply to customers who write in English", // English reply heading.
+    englishTitle: "To customers who write in English", // English reply heading.
     englishHelp: "The bot sends this instead when the customer wrote in English.", // English reply "?" explanation.
-    edit: "✏️ Edit", // Edit button.
+    edit: "Edit the reply", // Edit button.
     deleteTopic: "Delete this question", // Delete button.
-    confirmDelete: "Delete \"{title}\"? The bot will stop answering that kind of question.", // Delete question.
+    confirmDelete: "Delete “{title}”? The bot will stop answering that kind of question.", // Delete question.
     yesDelete: "Yes, delete", // Confirm delete.
     noKeep: "No, keep it", // Cancel delete.
-    deleted: "Deleted ✓", // After deleting.
-    saved: "Saved! ✓", // After saving.
+    deleted: "Deleted", // After deleting.
+    saved: "Saved!", // After saving.
     bookingNote: "If the customer names Latoya, Cintia or Rosemary, the bot sends that person's own booking page instead.", // Special booking rule.
     cancelNote: "When someone wants to cancel or move a time, only this reply is sent, not the booking reply.", // Special cancel rule.
-    cancelEdit: "✕ Cancel without saving", // Leave editing.
+    cancelEdit: "Cancel without saving", // Leave editing.
     confirmCancel: "Stop without saving? Your changes will be lost.", // Leave with changes question.
     yesDiscard: "Yes, stop without saving", // Confirm leaving.
     noContinue: "No, keep editing", // Keep editing.
-    stepOf: "Step {n} of {total}: {name}", // Step label.
-    stepNames: ["Name", "Customer's words", "The reply", "English reply"], // Step names.
-    previous: "‹ Previous", // Previous step.
-    next: "Next ›", // Next step.
+    stepOf: "Step {n} of {total}", // Step label.
+    previous: "Previous", // Previous step.
+    next: "Next", // Next step.
     save: "Save", // Save button.
-    saving: "Saving …", // While saving.
-    nameLabel: "What should the question be called?", // Name box label.
-    namePlaceholder: "E.g. Gift cards", // Example name.
-    iconLabel: "Choose a picture", // Icon picker label.
-    summaryLabel: "Short description (shown in the list)", // Summary box label.
-    summaryHint: "E.g. \"sends the price list\". Can be left empty.", // Summary hint.
-    wordsHint: "Add words customers use when they ask about this. One of the words in the email is enough. \"pris\" also finds \"priser\".", // Words step hint.
-    wordPlaceholder: "Type a word", // Word box example.
+    saving: "Saving…", // While saving.
+    nameTitle: "What should the question be called?", // Step 1 heading.
+    nameHelp: "The name and symbol only show here in the list, never to customers.", // Step 1 "?" explanation.
+    nameLabel: "Name", // Name box label.
+    namePlaceholder: "E.g. Gift cards…", // Example name.
+    iconLabel: "Choose a symbol", // Icon picker label.
+    summaryLabel: "Short description (can be empty)", // Summary box label.
+    summaryPlaceholder: "E.g. tells about gift cards…", // Example summary.
+    wordsHint: "Add words customers use when they ask about this. “pris” also finds “priser”.", // Words step hint.
+    wordLabel: "New word", // Label for the word box.
+    wordPlaceholder: "Type a word…", // Example in the word box.
     addWord: "Add", // Add word button.
-    removeWord: "Remove the word {word}", // Screen-reader label for ✕.
+    removeWord: "Remove the word {word}", // Screen-reader label for the cross.
     replyHint: "Write the reply in Swedish. The greeting and signature are added automatically.", // Swedish reply hint.
-    englishHint: "Write the same reply in English. It goes to customers who write in English.", // English reply hint.
-    insertLink: "Insert a link:", // Link buttons label.
-    needTitle: "Give the question a name.", // Missing name.
-    needWords: "Add at least one word the customer might write.", // Missing words.
+    englishHint: "Write the same reply in English.", // English reply hint.
+    insertLink: "Insert a link where you're typing:", // Link buttons label.
+    needTitle: "The question needs a name. Type it in the “Name” box.", // Missing name.
+    needWords: "The bot needs at least one word to look for. Type a word and tap “Add”.", // Missing words.
     shortWords: "This word is too short and would be found in too many emails: {words}. Use at least 3 letters.", // Too-short words.
-    commonWords: "These can't be used as words for the bot: {words}. Words like these are in almost every email (people write \"Hi\", \"Thanks\" and \"time\" all the time), so the bot would send this reply to nearly everything. Pick words only used when someone asks about this exact thing, e.g. \"gift card\" instead of \"thanks\". Longer phrases like \"available time\" are fine.", // Everyday words.
-    needSv: "Write the reply in Swedish.", // Missing Swedish.
-    needEn: "Write the reply in English too. The bot needs both.", // Missing English.
-    brokenLink: "A link in the text looks broken (a bracket [ ] is missing). Delete it and insert the link again with the buttons.", // Broken link tag.
+    commonWords: "These can't be used as words for the bot: {words}. Words like these are in almost every email (people write “Hi”, “Thanks” and “time” all the time), so the bot would send this reply to nearly everything. Pick words only used when someone asks about this exact thing, e.g. “gift card” instead of “thanks”. Longer phrases like “available time” are fine.", // Everyday words.
+    needSv: "The reply is empty. Write what the bot should answer.", // Missing Swedish.
+    needEn: "The English reply is empty. The bot needs both, so write the same reply in English.", // Missing English.
+    brokenLink: "A link in the text looks broken (a bracket [ ] is missing). Delete it and insert the link again with the buttons below the box.", // Broken link tag.
+    helpFor: "What does “{title}” mean?", // Screen-reader label for "?".
     commitNew: "Ny fråga: ", // Save note, new (kept Swedish in the history).
     commitEdit: "Ändrat svar: ", // Save note, edit.
     commitDelete: "Tog bort fråga: ", // Save note, delete.
@@ -216,13 +268,14 @@ const state = { // Everything the page remembers while it's open: what's the cur
   draftStart: "", // The draft as it was when editing began, to spot unsaved changes: has she changed anything?
   step: 0, // Which editing step is showing, 0 to 3: which part is she editing?
   error: "", // A problem to show on the editing screen: what must she fix?
-  notice: null, // A message for the list or question screen, e.g. a failed delete: what should she know?
+  focusError: false, // True when a new problem should get the screen reader's and keyboard's attention: should we move focus to it?
+  notice: null, // A message for the list or question screen: what should she know?
   confirmDelete: false, // True while the "Are you sure?" delete box is showing: is she about to delete?
   confirmCancel: false, // True while the "Stop without saving?" box is showing: is she about to lose changes?
   englishOpen: false, // True when the English reply is unfolded: does she want to see it?
   testText: "", // What she typed in the test box: what pretend email is she testing?
   testResult: null, // What the bot would do with it: what did the test show?
-  leaving: null, // Where to go after leaving the editor by the browser's back step: where next?
+  testTyping: false, // True while the "bot is writing" dots show: is the answer about to appear?
   busy: false, // True while talking to GitHub: should buttons wait?
 }; // End of the remembered state.
 
@@ -241,34 +294,79 @@ function el(tag, className, text) { // Builds one page element safely: how do we
   return node; // Hand it back.
 } // End of el.
 
-function button(className, text, onClick) { // Builds a button that does something when tapped: how do we make a button?
+function lineIcon(name) { // Draws one thin line icon; screen readers skip it because the words next to it say the same: how is an icon made?
+  const SVG = "http://www.w3.org/2000/svg"; // The drawing language's name, which the browser needs.
+  const svg = document.createElementNS(SVG, "svg"); // The drawing.
+  svg.setAttribute("viewBox", "0 0 24 24"); // A 24×24 grid that scales to any size.
+  svg.setAttribute("class", "icon"); // Thin lines in the text colour, from style.css.
+  svg.setAttribute("aria-hidden", "true"); // Decoration only.
+  svg.setAttribute("focusable", "false"); // Never a stop for the keyboard.
+  const shape = ICON_SHAPES[name] || ICON_SHAPES[DEFAULT_ICON]; // The shapes for this icon.
+  for (const d of shape.d || []) { const path = document.createElementNS(SVG, "path"); path.setAttribute("d", d); svg.append(path); } // Each line.
+  for (const [cx, cy, r] of shape.c || []) { const circle = document.createElementNS(SVG, "circle"); circle.setAttribute("cx", cx); circle.setAttribute("cy", cy); circle.setAttribute("r", r); svg.append(circle); } // Each circle.
+  for (const [x, y, width, height, rx] of shape.r || []) { const rect = document.createElementNS(SVG, "rect"); Object.entries({ x, y, width, height, rx }).forEach(([key, value]) => rect.setAttribute(key, value)); svg.append(rect); } // Each rectangle.
+  return svg; // Hand back the drawing.
+} // End of lineIcon.
+
+function withIcon(node, name, after) { // Puts a line icon before (or after) a button's or link's words: how do buttons get their icons?
+  if (!name) return node; // No icon asked for.
+  if (after) node.append(lineIcon(name)); else node.prepend(lineIcon(name)); // Icon after the words, like "Nästa", or before them.
+  return node; // Hand it back.
+} // End of withIcon.
+
+function button(className, text, onClick, iconNameToShow, iconAfter) { // Builds a button that does something when tapped, with an optional icon: how do we make a button?
   const node = el("button", className, text); // The button with its text.
   node.type = "button"; // A plain button, not a form submit.
   node.addEventListener("click", onClick); // What happens on tap.
-  return node; // Hand it back.
+  return withIcon(node, iconNameToShow, iconAfter); // Add the icon, if any, and hand it back.
 } // End of button.
 
-function section(parent, title, helpText, headingTag) { // Adds a heading with a small "?" that unfolds one short explanation: how is each section introduced?
+function link(className, text, view, isBack, iconNameToShow) { // Builds a real link to another screen, so it works like any link (and with the back button): how do we go somewhere?
+  const node = withIcon(el("a", className, text), iconNameToShow); // The link with its text and optional icon.
+  node.href = hashFor(view); // Its address, e.g. #fraga/prices.
+  if (isBack) node.addEventListener("click", (event) => { // A "back" link, like "Alla frågor", when tapped:
+    if (canGoBackTo(hashFor(view))) { event.preventDefault(); history.back(); } // The screen before really is that one: step back instead of piling up screens.
+  }); // Otherwise the browser follows the link normally.
+  return node; // Hand it back.
+} // End of link.
+
+function icon(name, className) { // A line icon inside its own little holder, for the list and headings: how do we show a question's icon?
+  const node = el("span", className); // The holder.
+  node.setAttribute("aria-hidden", "true"); // Hidden from screen readers, since the text next to it says the same.
+  node.append(lineIcon(name)); // The icon itself.
+  return node; // Hand it back.
+} // End of icon.
+
+let headingCount = 0; // Counter for unique heading ids: how do boxes refer to their heading?
+
+function section(parent, title, helpText, headingTag) { // Adds a heading with a small "?" that unfolds one short explanation: how is each part introduced?
   const head = el("div", "section-head"); // Row for heading and "?".
-  head.append(el(headingTag || "h2", null, title)); // The heading.
-  const help = el("p", "help-text", helpText); // The explanation, hidden at first.
+  const heading = el(headingTag || "h2", null, title); // The heading.
+  heading.id = "heading-" + (++headingCount); // A unique id so a text box can use it as its label.
+  head.append(heading); // Put it in the row.
+  const help = el("p", "help-text", helpText); // The explanation, folded at first.
   help.hidden = true; // Start folded.
+  help.id = heading.id + "-help"; // Its own id, so the "?" can point to it.
   const ask = button("help-button", "?", () => { help.hidden = !help.hidden; ask.setAttribute("aria-expanded", String(!help.hidden)); }); // Tap "?" to show or hide it.
-  ask.setAttribute("aria-expanded", "false"); // Tell screen readers it's folded.
-  ask.setAttribute("aria-label", "?" + " " + title); // Screen readers say which section the help is for.
+  ask.setAttribute("aria-expanded", "false"); // Screen readers hear that it's folded.
+  ask.setAttribute("aria-controls", help.id); // And which text it opens.
+  ask.setAttribute("aria-label", t("helpFor", { title: title.replace(/[.…:]+$/, "") })); // Screen readers say "Vad betyder ”Testa boten”?".
   head.append(ask); // Put "?" next to the heading.
   parent.append(head, help); // Add both to the page.
+  return heading; // Hand back the heading, so a box can be labelled by it.
 } // End of section.
 
-function showToast(message) { // Shows the big green "Sparat! ✓" pop-up for a few seconds: did it work?
+function showToast(message) { // Shows the big green "Sparat!" pop-up with a tick for a few seconds: did it work?
   const toast = $("toast"); // The pop-up.
-  toast.textContent = message; // Its text.
+  toast.hidden = true; // Hide first, so the fade-in plays again.
+  toast.replaceChildren(lineIcon("check"), message); // A tick, then the words.
+  void toast.offsetWidth; // Let the browser notice it was hidden, so showing it restarts the animation.
   toast.hidden = false; // Show it.
   clearTimeout(showToast.timer); // Restart the timer if one is already running.
   showToast.timer = setTimeout(() => { toast.hidden = true; }, 3500); // Hide it after 3.5 seconds.
 } // End of showToast.
 
-// ---------- Talking to GitHub ----------
+// ---------- Talking to GitHub (unchanged) ----------
 
 function utf8ToBase64(text) { // GitHub wants file contents in base64; this keeps å, ä, ö intact: how do we pack the text?
   const bytes = new TextEncoder().encode(text); // Text to UTF-8 bytes.
@@ -332,11 +430,11 @@ async function runBusy(task) { // Runs a GitHub job with buttons paused, catchin
 function showProblem(message) { // Shows a problem on whichever screen is open: what went wrong?
   if (state.view.name === "edit") state.error = message; // On the editing screen, in the red box above the step.
   else state.notice = { text: message, isError: true }; // Elsewhere, at the top of the screen.
+  state.focusError = true; // Move attention to it.
   render(); // Redraw to show it.
-  window.scrollTo({ top: 0, behavior: "smooth" }); // Scroll up so she sees it.
 } // End of showProblem.
 
-// ---------- Links: friendly names instead of long addresses ----------
+// ---------- Links: friendly names instead of long addresses (unchanged) ----------
 
 function splitUrl(match) { // Separates punctuation stuck to the end of a link, like a full stop: what is the real address?
   const url = match.replace(/[.,;:!?)]+$/, ""); // The address without trailing punctuation.
@@ -344,7 +442,7 @@ function splitUrl(match) { // Separates punctuation stuck to the end of a link, 
 } // End of splitUrl.
 
 function linkLabel(url) { // Gives a link a friendly name: what should the button say?
-  const known = LINKS.find((link) => link.url === url); // One of the salon's named links?
+  const known = LINKS.find((item) => item.url === url); // One of the salon's named links?
   if (known) return known.label; // Yes: its name, e.g. "Prislistan".
   const fixed = state.fixed; // The fixed texts, which list the staff.
   if (fixed && url.startsWith(fixed.staff_link_base)) { // A stylist's own booking link?
@@ -355,39 +453,40 @@ function linkLabel(url) { // Gives a link a friendly name: what should the butto
   catch { return url; } // Not a proper address: show it as it is.
 } // End of linkLabel.
 
-function richText(text, className) { // Shows text with links turned into small named buttons: how does a reply look on screen?
-  const box = el("div", className || "email"); // The box, styled like an email.
+function richText(text, className) { // Shows text with links turned into short named links: how does a reply look on screen?
+  const box = el("div", className); // The bubble.
+  box.setAttribute("translate", "no"); // Browser translation must not change what customers actually get.
   let last = 0; // Where the previous link ended.
   for (const match of text.matchAll(URL_PATTERN)) { // Each link in the text.
     const { url, tail } = splitUrl(match[0]); // The address and any punctuation after it.
     box.append(text.slice(last, match.index)); // The plain text before the link.
-    const link = el("a", "link-button", "🔗 " + linkLabel(url)); // The named button.
-    link.href = url; // Where it goes; only http(s) addresses reach here.
-    link.target = "_blank"; // Open in a new tab so the editor stays open.
-    link.rel = "noopener noreferrer"; // The opened site can't control or see this page.
-    box.append(link, tail); // The button, then any punctuation.
+    const anchor = withIcon(el("a", "link-button", linkLabel(url)), "link"); // The named link, with a small chain-link icon.
+    anchor.href = url; // Where it goes; only http(s) addresses reach here.
+    anchor.target = "_blank"; // Open in a new tab so the editor stays open.
+    anchor.rel = "noopener noreferrer"; // The opened site can't control or see this page.
+    box.append(anchor, tail); // The link, then any punctuation.
     last = match.index + match[0].length; // Continue after the link.
   } // End of the links.
   box.append(text.slice(last)); // The text after the last link.
-  return box; // Hand back the finished box.
+  return box; // Hand back the finished bubble.
 } // End of richText.
 
 function toTags(text) { // While editing, shows known links as short tags like [Prislistan]: how do links look in the edit box?
   return text.replace(URL_PATTERN, (match) => { // Each link in the text.
     const { url, tail } = splitUrl(match); // The address and trailing punctuation.
-    const known = LINKS.find((link) => link.url === url); // A named link?
+    const known = LINKS.find((item) => item.url === url); // A named link?
     return known ? "[" + known.label + "]" + tail : match; // Named: use the tag. Unknown: leave the address.
   }); // End of the replacing.
 } // End of toTags.
 
 function fromTags(text) { // When saving, turns tags like [Prislistan] back into real addresses: what does the bot actually send?
   return text.replace(/\[([^[\]\n]+)\]/g, (match, label) => { // Each [tag].
-    const known = LINKS.find((link) => link.label.toLowerCase() === label.trim().toLowerCase()); // Which link it names, ignoring capitals.
-    return known ? known.url : match; // Known: the real address. Unknown: leave it, and the check below catches it.
+    const known = LINKS.find((item) => item.label.toLowerCase() === label.trim().toLowerCase()); // Which link it names, ignoring capitals.
+    return known ? known.url : match; // Known: the real address. Unknown: leave it, and the check catches it.
   }); // End of the replacing.
 } // End of fromTags.
 
-// ---------- Bot logic: an exact copy of bot.py's matching, for the test box ----------
+// ---------- Bot logic: an exact copy of bot.py's matching, for the test box (unchanged) ----------
 
 const escapeRegex = (text) => text.replace(/[.*+?^${}()|[\]\\\/-]/g, "\\$&"); // Makes a keyword safe to search for literally, like Python's re.escape: does "?" stay a question mark?
 
@@ -456,113 +555,191 @@ function simulate(body) { // Runs a pretend email through the same steps as bot.
   return { ...result, lang, reply: parts.join("\n\n") }; // The whole reply, paragraphs separated by blank lines.
 } // End of simulate.
 
-// ---------- Moving between screens ----------
+// ---------- Screens and addresses: every screen has its own address, so links and the back button just work ----------
 
 function topicById(id) { return state.data.topics.find((topic) => topic.id === id); } // Finds a question by its id: which question is this?
 
-function go(view, options = {}) { // Switches to another screen, and lets the phone's back button work: where should she be now?
-  if (view.name === "detail" && !topicById(view.id)) view = { name: "list" }; // Question no longer exists: show the list.
-  if (view.name === "edit" && !state.draft) view = { name: "list" }; // Nothing being edited: show the list.
-  if (options.push !== false) history.pushState(view, ""); // Add a back step, unless we're answering the back button.
-  state.view = view; // Remember the screen.
-  Object.assign(state, { confirmDelete: false, confirmCancel: false, englishOpen: false, error: options.keepError ? state.error : "" }); // Fresh screen: close any open boxes.
-  if (!options.keepNotice) state.notice = null; // Clear old messages unless asked to keep one.
-  render(); // Draw it.
-  window.scrollTo(0, 0); // Start at the top.
-} // End of go.
+function hashFor(view) { // The address of a screen: what goes after # in the page address?
+  if (view.name === "detail") return "#fraga/" + encodeURIComponent(view.id); // One question, e.g. #fraga/prices.
+  if (view.name === "edit") return view.isNew ? "#ny" : "#andra/" + encodeURIComponent(view.id); // Editing, or a new question.
+  return "#"; // The start page.
+} // End of hashFor.
 
-function leaveEdit(after) { // Leaves the editor and goes on to another screen: where next after editing?
-  state.draft = null; // Nothing being edited any more.
-  state.leaving = after; // Remember where to go.
-  history.back(); // Remove the editing step from the back history; the popstate handler then goes on.
-} // End of leaveEdit.
+function parseHash(hash) { // Reads a page address back into a screen: which screen does this address mean?
+  const path = decodeURIComponent((hash || "").replace(/^#/, "")); // The part after #.
+  if (path.startsWith("fraga/")) return { name: "detail", id: path.slice(6) }; // A question.
+  if (path.startsWith("andra/")) return { name: "edit", id: path.slice(6) }; // Editing a question.
+  if (path === "ny") return { name: "edit", isNew: true }; // A new question.
+  return { name: "list" }; // Anything else: the start page.
+} // End of parseHash.
 
-function isDirty() { return Boolean(state.draft) && JSON.stringify(state.draft) !== state.draftStart; } // Has she changed anything since editing began?
+const currentHash = () => location.hash || "#"; // The address now, with an empty one meaning the start page.
 
-function startEdit(topic) { // Opens the step-by-step editor for a question, new or existing: how does editing begin?
+function newDraft(topic) { // Makes a working copy she can change; nothing real changes until she saves: what is she editing?
   const source = topic || { id: "topic-" + Date.now().toString(36), title: "", icon: DEFAULT_ICON, summary: "", keywords: [], answer: { sv: "", en: "" } }; // An existing question, or a new empty one with a unique id.
-  state.draft = { // A working copy she edits; nothing changes in the real data until she saves.
+  return { // The working copy.
     id: source.id, // Its fixed id.
     isNew: !topic, // Is it brand new?
     title: source.title || "", // Its name.
-    icon: source.icon || DEFAULT_ICON, // Its picture.
+    icon: iconName(source.icon), // Its icon; an old emoji becomes its line icon, so saving tidies it up.
     summary: source.summary || "", // Its one-line description.
     keywords: [...(source.keywords || [])], // A copy of its words.
     sv: toTags(source.answer?.sv || ""), // Swedish reply, links shown as tags.
     en: toTags(source.answer?.en || ""), // English reply, links shown as tags.
   }; // End of the working copy.
-  state.draftStart = JSON.stringify(state.draft); // Remember how it started.
-  state.step = 0; // Begin at step 1.
-  go({ name: "edit", id: source.id }); // Show the editor.
-} // End of startEdit.
+} // End of newDraft.
+
+const draftView = () => (state.draft.isNew ? { name: "edit", isNew: true } : { name: "edit", id: state.draft.id }); // The screen the current draft belongs to.
+const isDirty = () => Boolean(state.draft) && JSON.stringify(state.draft) !== state.draftStart; // Has she changed anything since editing began?
+
+function show(view) { // Draws a screen for an address: what should she see now?
+  if (view.name === "detail" && !topicById(view.id)) { replacing = true; location.replace("#"); return; } // That question no longer exists: start page.
+  if (view.name === "edit") { // An editing screen.
+    if (!state.draft || hashFor(draftView()) !== hashFor(view)) { // Not already editing this one: start fresh.
+      const topic = view.isNew ? null : topicById(view.id); // The question to edit, if it exists.
+      if (!view.isNew && !topic) { replacing = true; location.replace("#"); return; } // Unknown question: start page.
+      state.draft = newDraft(topic); // A fresh working copy.
+      state.draftStart = JSON.stringify(state.draft); // Remember how it started.
+      state.step = 0; // Begin at step 1.
+    } // End of starting.
+  } else state.draft = null; // Any other screen: nothing being edited.
+  state.view = view; // Remember the screen.
+  Object.assign(state, { confirmDelete: false, confirmCancel: false, englishOpen: false, error: "" }); // Fresh screen: close any open boxes.
+  render(); // Draw it.
+  window.scrollTo(0, 0); // Start at the top.
+} // End of show.
+
+const trail = []; // The addresses she has visited in this tab, oldest first, so we know what the phone's back button would show: where has she been?
+let replacing = false; // True for a moment while we swap the current address instead of adding one: is the next address change a swap?
+
+function canGoBackTo(hash) { return trail.length > 1 && trail[trail.length - 2] === hash; } // Is the screen just before this one the given address?
+
+function leaveTo(view) { // Leaves the current screen for another, stepping back when that's the screen before: where next?
+  state.draft = null; // Nothing being edited any more, so no "unsaved changes" question.
+  const target = hashFor(view); // The address to go to.
+  if (canGoBackTo(target)) history.back(); // The screen before is that one: step back, so the back button doesn't repeat screens.
+  else { replacing = true; location.replace(target); } // Otherwise swap this screen for the new one.
+} // End of leaveTo.
+
+window.addEventListener("hashchange", () => { // The address changed (a link, the back button, or our own code): which screen now?
+  if (!state.data) return; // Not logged in: the login screen stays.
+  const target = parseHash(location.hash); // The screen the new address means.
+  if (state.view.name === "edit" && isDirty() && hashFor(target) !== hashFor(state.view)) { // Leaving the editor with unsaved changes.
+    history.pushState(null, "", hashFor(state.view)); // Put the editor's address back without leaving.
+    state.confirmCancel = true; // Ask whether to throw the changes away.
+    render(); // Show the question.
+    window.scrollTo(0, 0); // At the top.
+    return; // Wait for her answer.
+  } // End of the unsaved check.
+  const now = currentHash(); // The new address.
+  if (replacing) trail[trail.length - 1] = now; // We swapped the screen: replace the last address.
+  else if (canGoBackTo(now)) trail.pop(); // She stepped back: forget the screen she left.
+  else trail.push(now); // She went forward: add the new screen.
+  replacing = false; // The swap, if any, is done.
+  show(target); // Show the new screen.
+}); // End of the address handling.
+
+window.addEventListener("beforeunload", (event) => { if (isDirty()) event.preventDefault(); }); // Warn before closing the page with unsaved changes: will her typing be lost?
+history.scrollRestoration = "manual"; // The page decides where to scroll after going back, not the browser: does every screen start at its top?
 
 // ---------- Drawing the screens ----------
 
 function render() { // Draws the current screen: what should she see now?
   const app = $("app"); // The main area.
+  headingCount = 0; // Fresh heading ids for this drawing.
   app.replaceChildren(); // Remove the old screen.
   document.body.classList.toggle("editing", state.view.name === "edit" && Boolean(state.data)); // Room for the Spara bar while editing.
   $("footer").hidden = !state.data; // Bottom links only when logged in.
-  $("lang-button").textContent = t("otherLang"); // Language link text.
-  $("logout-button").textContent = t("logout"); // Log-out link text.
-  document.querySelector(".top h1").textContent = t("appTitle"); // Page title.
-  document.documentElement.lang = state.lang; // Tell the browser the language.
+  applyLanguage(); // Labels in the chosen language.
   if (!state.data) return; // Not logged in: login is drawn separately.
-  if (state.notice) app.append(el("p", state.notice.isError ? "error" : "good", state.notice.text)); // Any message at the top.
+  if (state.notice) app.append(problemBox(state.notice.text, state.notice.isError ? "error" : "good")); // Any message at the top.
   if (state.view.name === "detail") renderDetail(app, topicById(state.view.id)); // One question.
   else if (state.view.name === "edit") renderEdit(app); // The editor.
   else renderList(app); // The start page.
+  focusProblem(); // Bring any new problem to her attention.
 } // End of render.
+
+function applyLanguage() { // Puts the fixed page labels in the chosen language: what do the title and bottom links say?
+  document.documentElement.lang = state.lang; // Tell the browser the language.
+  document.querySelectorAll("[data-text]").forEach((node) => { node.textContent = t(node.dataset.text); }); // Title, skip link, log out.
+  $("lang-button").textContent = t("otherLang"); // Language link text.
+  $("lang-button").lang = state.lang === "sv" ? "en" : "sv"; // That link is in the other language, so screen readers pronounce it right.
+} // End of applyLanguage.
+
+function problemBox(text, className) { // A message box that screen readers announce: how are problems shown?
+  const box = el("p", className, text); // The box with its text.
+  if (className === "error") { box.setAttribute("role", "alert"); box.tabIndex = -1; box.classList.add("focus-target"); } // Problems are announced and can receive focus.
+  return box; // Hand it back.
+} // End of problemBox.
+
+function focusProblem() { // Moves focus to a new problem, without popping up the phone keyboard: will she notice what went wrong?
+  if (!state.focusError) return; // Nothing new to point at.
+  state.focusError = false; // Only once.
+  const box = document.querySelector("#app .focus-target"); // The problem box.
+  if (box) { box.focus({ preventScroll: true }); box.scrollIntoView({ block: "center", behavior: REDUCED_MOTION.matches ? "auto" : "smooth" }); } // Focus it and bring it into view.
+} // End of focusProblem.
+
+function textField(parent, { id, name, label, value, onInput, multiline, placeholder, labelledBy, className }) { // Adds a text box that updates the working copy as she types: how is each box built?
+  if (label) { const tag = el("label", null, label); tag.htmlFor = id; parent.append(tag); } // A visible label, linked to the box.
+  const box = el(multiline ? "textarea" : "input", className); // A one-line box or a big text area.
+  if (!multiline) box.type = "text"; // One-line box.
+  Object.assign(box, { id, name, value, autocomplete: "off" }); // Its id, a meaningful name, the current text, no password-manager pop-ups.
+  if (placeholder) box.placeholder = placeholder; // Grey example text.
+  if (labelledBy) box.setAttribute("aria-labelledby", labelledBy); // Labelled by the heading above instead.
+  box.addEventListener("input", () => onInput(box.value)); // Save to the working copy on every keystroke.
+  parent.append(box); // Show it.
+  return box; // Hand back the box.
+} // End of textField.
 
 function renderLogin(message) { // Draws the login screen: how does she get in?
   const app = $("app"); // The main area.
   app.replaceChildren(); // Clear it.
   $("footer").hidden = true; // No bottom links before login.
   document.body.classList.remove("editing"); // No Spara bar.
-  if (message) app.append(el("p", "error", message)); // Why she's here, if there's a reason.
+  applyLanguage(); // Labels in the chosen language.
+  if (message) app.append(problemBox(message, "error")); // Why she's here, if there's a reason.
   const panel = el("section", "panel"); // A box for the form.
   panel.append(el("h2", null, t("welcome")), el("p", null, t("loginHelp"))); // Heading and explanation.
-  const label = el("label", null, t("keyLabel")); // Label for the key box.
-  label.htmlFor = "token-input"; // Linked to the box.
-  const input = el("input"); // The key box.
-  Object.assign(input, { id: "token-input", type: "password", autocomplete: "off", spellcheck: false }); // Hidden like a password, no autocorrect.
+  const input = textField(panel, { id: "token-input", name: "nyckel", label: t("keyLabel"), value: "", onInput: () => {}, placeholder: t("keyPlaceholder") }); // The key box.
+  input.type = "password"; // Hidden like a password.
+  input.spellcheck = false; // No spelling marks on a key.
   input.setAttribute("autocapitalize", "off"); // No capital first letter on phones.
   input.addEventListener("keydown", (event) => { if (event.key === "Enter") runBusy(login); }); // Enter also logs in.
-  panel.append(label, input, button("btn btn-primary", t("loginButton"), () => runBusy(login))); // Box and button.
+  panel.append(button("btn btn-primary", t("loginButton"), () => runBusy(login))); // Login button.
   app.append(panel); // Show it.
 } // End of renderLogin.
 
 function renderLoadError() { // Draws a calm "couldn't load" screen with a retry button: what if loading fails?
   const app = $("app"); // The main area.
-  app.replaceChildren(el("p", "error", t("loadFailed")), button("btn btn-primary", t("tryAgain"), () => runBusy(startUp))); // Message and retry.
+  app.replaceChildren(problemBox(t("loadFailed"), "error"), button("btn btn-primary", t("tryAgain"), () => runBusy(startUp))); // Message and retry.
 } // End of renderLoadError.
 
-function renderList(app) { // Draws the start page: test box, then one big row per question: what does she see first?
+function renderList(app) { // Draws the start page: the test conversation, then the list of questions: what does she see first?
   const test = el("section", "panel"); // The test box.
   section(test, t("testTitle"), t("testHelp")); // Heading with "?".
-  test.append(el("p", "hint", t("testHint"))); // Short hint.
-  const input = el("textarea"); // Where she types the pretend email.
-  Object.assign(input, { id: "test-input", value: state.testText, placeholder: t("testPlaceholder") }); // Keeps what she typed before.
-  input.addEventListener("input", () => { state.testText = input.value; }); // Remember as she types.
-  test.append(input, button("btn btn-primary", t("testButton"), runTest)); // Box and Test button.
-  if (state.testResult) test.append(renderTestResult(state.testResult)); // The result, if she has tested.
+  textField(test, { id: "test-input", name: "testmejl", label: t("testLabel"), value: state.testText, onInput: (value) => { state.testText = value; }, multiline: true, placeholder: t("testPlaceholder"), className: "compose" }); // The pretend email, shaped like a customer's message.
+  test.append(button("btn btn-primary", t("testButton"), runTest)); // Test button.
+  if (state.testResult) test.append(renderTestResult(state.testResult)); // The conversation, once she has tested.
   app.append(test); // Show the test box.
 
-  const list = el("section"); // The questions part.
+  const list = el("section", "block"); // The questions part.
   section(list, t("listTitle"), t("listHelp")); // Heading with "?".
-  const rows = el("div", "row-list"); // The rows.
-  for (const topic of state.data.topics) { // One row per question.
-    const row = button("row-button", undefined, () => go({ name: "detail", id: topic.id })); // Tap to open it.
-    row.append(el("span", "row-icon", topic.icon || DEFAULT_ICON)); // Its picture.
-    const words = el("span", "row-text"); // Name and summary.
-    words.append(el("span", "row-title", topic.title || t("untitled")), el("span", "row-summary", topic.summary || autoSummary(topic))); // Bold name, one line under it.
-    row.append(words, el("span", "row-chevron", "›")); // Text and arrow.
-    row.setAttribute("aria-label", (topic.title || t("untitled")) + " – " + (topic.summary || autoSummary(topic))); // Screen readers read name and summary, not the emoji.
-    rows.append(row); // Add the row.
-  } // End of the rows.
-  if (!state.data.topics.length) rows.append(el("p", "hint", t("noTopics"))); // Empty list: say what to do.
-  list.append(rows, button("btn", t("addTopic"), () => startEdit(null))); // Rows and the add button.
-  app.append(list); // Show the questions.
+  if (!state.data.topics.length) list.append(el("p", "hint", t("noTopics"))); // Empty list: say what to do.
+  else { // There are questions.
+    const group = el("ul", "group"); // One white list with dividers.
+    for (const topic of state.data.topics) { // One row per question.
+      const row = link("row", undefined, { name: "detail", id: topic.id }); // A real link to the question.
+      const words = el("span", "row-text"); // Name and summary.
+      words.append(el("span", "row-title", topic.title || t("untitled")), el("span", "row-summary", topic.summary || autoSummary(topic))); // Bold name, one line under it.
+      row.append(icon(iconName(topic.icon), "row-icon"), words, icon("forward", "row-chevron")); // Icon, words, thin arrow.
+      const item = el("li"); // The list item.
+      item.append(row); // Put the row in.
+      group.append(item); // Add it to the list.
+    } // End of the rows.
+    list.append(group); // Show the list.
+  } // End of the questions.
+  list.append(link("btn", t("addTopic"), { name: "edit", isNew: true }, false, "plus")); // Add a new question.
+  app.append(list); // Show the questions part.
 } // End of renderList.
 
 function autoSummary(topic) { // Makes a one-line summary from the reply when none is written: what does this question do?
@@ -571,25 +748,46 @@ function autoSummary(topic) { // Makes a one-line summary from the reply when no
 } // End of autoSummary.
 
 function runTest() { // Runs the test box: what would the bot answer?
-  if (!state.testText.trim()) { state.testResult = { empty: true }; render(); return; } // Empty: ask her to write something.
-  state.testResult = state.fixed ? simulate(state.testText) : { unavailable: true }; // Run the bot's logic, if the fixed texts loaded.
-  render(); // Redraw with the result.
-  document.querySelector(".test-result")?.scrollIntoView({ block: "start", behavior: "smooth" }); // Scroll to the answer.
+  if (!state.testText.trim()) { state.testResult = { empty: true }; state.testTyping = false; render(); return; } // Empty: ask her to write something.
+  state.testResult = state.fixed ? { ...simulate(state.testText), asked: state.testText } : { unavailable: true }; // Run the bot's logic, if the fixed texts loaded.
+  state.testTyping = Boolean(state.fixed) && !REDUCED_MOTION.matches; // Show "the bot is writing" first, unless she asked for less movement.
+  render(); // Draw the conversation.
+  document.querySelector(".test-result")?.scrollIntoView({ block: "start", behavior: REDUCED_MOTION.matches ? "auto" : "smooth" }); // Bring it into view.
+  if (state.testTyping) setTimeout(() => { state.testTyping = false; if (state.view.name === "list") render(); }, TYPING_MS); // Then show the answer.
 } // End of runTest.
 
-function renderTestResult(result) { // Draws what the bot would do: how does the test answer look?
+function renderTestResult(result) { // Draws the test as a short conversation: how does the answer look?
   const box = el("div", "test-result"); // The result area.
-  if (result.empty) { box.append(el("p", "error", t("testEmpty"))); return box; } // Nothing typed.
-  if (result.unavailable) { box.append(el("p", "error", t("testUnavailable"))); return box; } // Fixed texts missing.
-  if (result.kind === "answer") { // The bot would answer.
-    box.append(el("p", "good", t(result.lang === "sv" ? "testAnswerSv" : "testAnswerEn"))); // Which language.
-    const tags = el("div", "result-tags"); // Which questions it recognised.
-    tags.append(el("span", "hint", t("testMatched"))); // Label.
-    result.topics.forEach((topic) => tags.append(el("span", "chip", (topic.icon || DEFAULT_ICON) + " " + topic.title))); // One bubble each.
-    box.append(tags, richText(result.reply)); // Bubbles and the full reply.
-  } else if (result.kind === "handoff") { // Complaint or wants a person.
-    box.append(el("p", "note", t("testHandoff")), richText(result.reply)); // Explanation and the short reply.
-  } else box.append(el("p", "note", t("testUnknown"))); // Not recognised: no reply.
+  box.setAttribute("aria-live", "polite"); // Screen readers read the answer when it appears.
+  if (result.empty) { box.append(problemBox(t("testEmpty"), "error")); return box; } // Nothing typed.
+  if (result.unavailable) { box.append(problemBox(t("testUnavailable"), "error")); return box; } // Fixed texts missing.
+  const thread = el("div", "thread"); // The conversation.
+  thread.append(el("p", "speaker", t("customerSays"))); // "Kunden".
+  const asked = el("div", "bubble bubble-customer", result.asked); // What she typed, as the customer's bubble.
+  asked.setAttribute("translate", "no"); // Never auto-translated.
+  thread.append(asked); // Show it.
+  if (state.testTyping) { // The bot is "writing".
+    const dots = el("div", "typing"); // The dots bubble.
+    dots.setAttribute("role", "img"); // One picture for screen readers…
+    dots.setAttribute("aria-label", t("typing")); // …called "Boten skriver…".
+    dots.append(el("span"), el("span"), el("span")); // Three dots.
+    thread.append(dots); // Show them.
+    box.append(thread); // Show the conversation so far.
+    return box; // The answer comes in a moment.
+  } // End of the dots.
+  if (result.kind === "unknown") { // Not recognised.
+    box.append(thread, el("p", "note", t("testUnknown"))); // Explain that there's no reply.
+  } else { // An answer or a hand-off.
+    thread.append(el("p", "speaker speaker-bot", t(result.lang === "sv" ? "botSays" : "botSaysEn"))); // "Boten svarar".
+    thread.append(richText(result.reply, "bubble bubble-bot arrive")); // The bot's full reply in a plum bubble.
+    box.append(thread); // Show the conversation first, so it reads in order: customer, then bot.
+    if (result.kind === "answer") { // Then, under it, which questions it recognised.
+      const tags = el("div", "result-tags"); // Which ones.
+      tags.append(el("span", "hint", t("testMatched"))); // Label.
+      result.topics.forEach((topic) => { const chip = el("span", "chip", topic.title); chip.prepend(lineIcon(iconName(topic.icon))); tags.append(chip); }); // One bubble each.
+      box.append(tags); // Show them.
+    } else box.append(el("p", "note", t("testHandoff"))); // Hand-off: explain under the reply.
+  } // End of the answer.
   box.append(el("p", "hint", t("testNothingSent"))); // Reassurance.
   return box; // Hand back the result.
 } // End of renderTestResult.
@@ -599,64 +797,74 @@ function specialNote(id) { // A yellow note for questions the bot treats special
   return key ? el("p", "note", t(key)) : null; // The note, or nothing.
 } // End of specialNote.
 
-function renderDetail(app, topic) { // Draws one open question: what does this question say?
-  app.append(button("btn btn-back", t("back"), () => history.back())); // Back to the list, like the phone's back button.
-  const title = el("div", "detail-title"); // Icon and name.
-  title.append(el("span", "row-icon", topic.icon || DEFAULT_ICON), el("h2", null, topic.title || t("untitled"))); // Big icon, big name.
+function renderDetail(app, topic) { // Draws one question as a conversation: what does this question say?
+  app.append(link("btn btn-quiet", t("back"), { name: "list" }, true, "back")); // Back to all questions.
+  const title = el("div", "detail-title"); // Picture and name.
+  title.append(icon(iconName(topic.icon), "row-icon"), el("h2", null, topic.title || t("untitled"))); // Icon in a blush circle, big name.
   app.append(title); // Show them.
 
-  const when = el("section", "panel"); // The trigger words box.
-  section(when, t("whenTitle"), t("whenHelp")); // Heading with "?".
+  const convo = el("section", "panel"); // The conversation box.
+  section(convo, t("whenTitle"), t("whenHelp"), "h3"); // "När kunden skriver…" with "?".
+  const asked = el("div", "bubble bubble-customer"); // The customer's bubble holds the words.
   const chips = el("div", "chips"); // Word bubbles.
+  chips.setAttribute("translate", "no"); // Words must never be auto-translated.
   (topic.keywords || []).forEach((word) => chips.append(el("span", "chip", word))); // One per word.
-  when.append(chips, el("p", "hint", t("whenHint"))); // Bubbles and hint.
-  app.append(when); // Show the box.
-
-  const reply = el("section", "panel"); // The reply box.
-  section(reply, t("replyTitle"), t("replyHelp")); // Heading with "?".
-  reply.append(richText(topic.answer?.sv || "")); // Swedish reply with link buttons.
-  reply.append(button("btn", t(state.englishOpen ? "hideEnglish" : "showEnglish"), () => { state.englishOpen = !state.englishOpen; render(); })); // Fold the English reply in or out.
+  asked.append(chips); // Words in the bubble.
+  const thread = el("div", "thread"); // The conversation.
+  thread.append(asked, el("p", "hint", t("whenHint"))); // Bubble and hint.
+  convo.append(thread); // Show it.
+  section(convo, t("replyTitle"), t("replyHelp"), "h3"); // "…svarar boten:" with "?".
+  const answer = el("div", "thread"); // The bot's side.
+  answer.append(richText(topic.answer?.sv || "", "bubble bubble-bot")); // Swedish reply in plum.
+  convo.append(answer); // Show it.
+  const toggle = button("btn", t(state.englishOpen ? "hideEnglish" : "showEnglish"), () => { state.englishOpen = !state.englishOpen; render(); }); // Fold the English reply in or out.
+  toggle.setAttribute("aria-expanded", String(state.englishOpen)); // Screen readers hear whether it's open.
+  convo.append(toggle); // Show the toggle.
   if (state.englishOpen) { // English is unfolded.
-    section(reply, t("englishTitle"), t("englishHelp"), "h3"); // Smaller heading with "?".
-    reply.append(richText(topic.answer?.en || "")); // English reply.
+    section(convo, t("englishTitle"), t("englishHelp"), "h3"); // Heading with "?".
+    const english = el("div", "thread"); // The English side.
+    english.append(richText(topic.answer?.en || "", "bubble bubble-bot")); // English reply in plum.
+    convo.append(english); // Show it.
   } // End of English.
   const note = specialNote(topic.id); // Special rule, if any.
-  if (note) reply.append(note); // Show it.
-  app.append(reply); // Show the reply box.
+  if (note) convo.append(note); // Show it.
+  app.append(convo); // Show the conversation box.
 
-  app.append(button("btn btn-primary", t("edit"), () => startEdit(topic))); // Big edit button.
+  app.append(link("btn btn-primary", t("edit"), { name: "edit", id: topic.id }, false, "pencil")); // Big edit button with a pencil.
   if (state.confirmDelete) { // She tapped delete: ask first.
-    const ask = el("section", "panel confirm"); // Red-bordered box.
+    const ask = el("section", "panel confirm"); // Red-edged box.
     ask.append(el("p", null, t("confirmDelete", { title: topic.title || t("untitled") }))); // The question.
     ask.append(button("btn btn-danger-fill", t("yesDelete"), () => deleteTopic(topic))); // Yes.
     ask.append(button("btn", t("noKeep"), () => { state.confirmDelete = false; render(); })); // No.
     app.append(ask); // Show it.
-    ask.scrollIntoView({ block: "center", behavior: "smooth" }); // Bring it into view.
+    ask.scrollIntoView({ block: "center", behavior: REDUCED_MOTION.matches ? "auto" : "smooth" }); // Bring it into view.
   } else app.append(button("btn btn-danger", t("deleteTopic"), () => { state.confirmDelete = true; render(); })); // Delete button, asks first.
 } // End of renderDetail.
 
 function renderEdit(app) { // Draws the step-by-step editor: how does she change a question?
   const draft = state.draft; // The working copy.
+  const origin = draft.isNew ? { name: "list" } : { name: "detail", id: draft.id }; // Where cancelling goes back to.
   if (state.confirmCancel) { // She asked to stop with unsaved changes.
-    const ask = el("section", "panel confirm"); // Red-bordered box.
+    const ask = el("section", "panel confirm"); // Red-edged box.
     ask.append(el("p", null, t("confirmCancel"))); // The question.
-    ask.append(button("btn btn-danger-fill", t("yesDiscard"), () => leaveEdit(draft.isNew ? { name: "list" } : { name: "detail", id: draft.id }))); // Yes: leave.
+    ask.append(button("btn btn-danger-fill", t("yesDiscard"), () => leaveTo(origin))); // Yes: leave.
     ask.append(button("btn", t("noContinue"), () => { state.confirmCancel = false; render(); })); // No: keep editing.
     app.append(ask); // Show it.
-  } else app.append(button("btn btn-back", t("cancelEdit"), () => { if (isDirty()) { state.confirmCancel = true; render(); window.scrollTo(0, 0); } else leaveEdit(draft.isNew ? { name: "list" } : { name: "detail", id: draft.id }); })); // Cancel: ask only if something changed.
+  } else app.append(button("btn btn-quiet", t("cancelEdit"), () => { if (isDirty()) { state.confirmCancel = true; render(); window.scrollTo(0, 0); } else leaveTo(origin); }, "back")); // Cancel: asks only if something changed.
 
   const dots = el("div", "steps"); // Progress bars.
+  dots.setAttribute("aria-hidden", "true"); // The text below says the same for screen readers.
   for (let i = 0; i < STEP_COUNT; i++) dots.append(el("span", "step-dot" + (i <= state.step ? " done" : ""))); // Filled up to this step.
-  app.append(dots, el("p", "step-label", t("stepOf", { n: state.step + 1, total: STEP_COUNT, name: t("stepNames")[state.step] }))); // "Steg 2 av 4: Kundens ord".
-  if (state.error) app.append(el("p", "error", state.error)); // Anything she must fix.
+  app.append(dots, el("p", "step-label", t("stepOf", { n: state.step + 1, total: STEP_COUNT }))); // "Steg 2 av 4".
+  if (state.error) app.append(problemBox(state.error, "error")); // Anything she must fix, with what to do.
 
   const panel = el("section", "panel"); // The box for this step.
-  [stepName, stepWords, stepReply, stepEnglish][state.step](panel, draft); // Draw this step's content.
+  [stepName, stepWords, stepReply, stepEnglish][state.step](panel, draft); // Draw this step.
   app.append(panel); // Show it.
 
   const nav = el("div", "step-nav"); // Previous and next.
-  if (state.step > 0) nav.append(button("btn", t("previous"), () => goStep(state.step - 1))); // Back a step.
-  if (state.step < STEP_COUNT - 1) nav.append(button("btn btn-primary", t("next"), () => goStep(state.step + 1))); // Forward a step.
+  if (state.step > 0) nav.append(button("btn", t("previous"), () => goStep(state.step - 1), "back")); // Back a step.
+  if (state.step < STEP_COUNT - 1) nav.append(button("btn btn-primary", t("next"), () => goStep(state.step + 1), "forward", true)); // Forward a step.
   app.append(nav); // Show them.
 
   const bar = el("div", "save-bar"); // The bar fixed to the bottom.
@@ -664,121 +872,114 @@ function renderEdit(app) { // Draws the step-by-step editor: how does she change
   app.append(bar); // Show it.
 } // End of renderEdit.
 
-function goStep(step) { // Moves to another editing step: which part next?
+function goStep(step) { // Moves to another editing step, without popping up the keyboard: which part next?
   state.step = step; // Remember it.
   state.error = ""; // Clear old problems.
   render(); // Redraw.
   window.scrollTo(0, 0); // Start at the top.
-  document.querySelector(".panel input[type=text], .panel textarea")?.focus({ preventScroll: true }); // Put the cursor in the box.
 } // End of goStep.
 
-function textBox(panel, id, labelText, value, onInput, tag) { // Adds a labelled text box that updates the working copy as she types: how is each box built?
-  const label = el("label", null, labelText); // The label.
-  label.htmlFor = id; // Linked to the box.
-  const input = el(tag || "input"); // A one-line box or a big text area.
-  if (!tag) input.type = "text"; // One-line box.
-  input.id = id; // Its id.
-  input.value = value; // Current text.
-  input.addEventListener("input", () => onInput(input.value)); // Save to the working copy on every keystroke.
-  panel.append(label, input); // Show them.
-  return input; // Hand back the box.
-} // End of textBox.
-
 function stepName(panel, draft) { // Step 1: name, picture and short description: what is this question called?
-  textBox(panel, "edit-title", t("nameLabel"), draft.title, (value) => { draft.title = value; }).placeholder = t("namePlaceholder"); // Name box.
-  panel.append(el("span", "field-label", t("iconLabel"))); // Picture label.
-  const grid = el("div", "emoji-grid"); // Picture choices.
-  for (const icon of ICONS) { // One button per picture.
-    const choice = button("emoji-option", icon, () => { draft.icon = icon; render(); }); // Tap to choose it.
-    choice.setAttribute("aria-pressed", String(draft.icon === icon)); // Highlight the chosen one.
+  section(panel, t("nameTitle"), t("nameHelp")); // Heading with "?".
+  textField(panel, { id: "edit-title", name: "fragans-namn", label: t("nameLabel"), value: draft.title, onInput: (value) => { draft.title = value; }, placeholder: t("namePlaceholder") }); // Name box.
+  const legend = el("p", "field-label", t("iconLabel")); // Picture label.
+  legend.id = "icon-label"; // Its id, for the group below.
+  panel.append(legend); // Show it.
+  const grid = el("div", "icon-grid"); // Icon choices.
+  grid.setAttribute("role", "group"); // One group of choices…
+  grid.setAttribute("aria-labelledby", "icon-label"); // …called "Välj en bild".
+  for (const choiceIcon of TOPIC_ICONS) { // One button per icon.
+    const choice = button("icon-option", undefined, () => { draft.icon = choiceIcon.name; render(); }, choiceIcon.name); // Tap to choose it.
+    choice.setAttribute("aria-label", choiceIcon[state.lang]); // Screen readers say its name, like "Kalender".
+    choice.setAttribute("aria-pressed", String(draft.icon === choiceIcon.name)); // The chosen one is marked.
     grid.append(choice); // Add it.
-  } // End of the pictures.
+  } // End of the icons.
   panel.append(grid); // Show the grid.
-  textBox(panel, "edit-summary", t("summaryLabel"), draft.summary, (value) => { draft.summary = value; }); // Summary box.
-  panel.append(el("p", "hint", t("summaryHint"))); // Hint.
+  textField(panel, { id: "edit-summary", name: "beskrivning", label: t("summaryLabel"), value: draft.summary, onInput: (value) => { draft.summary = value; }, placeholder: t("summaryPlaceholder") }); // Summary box.
 } // End of stepName.
 
 function wordProblem(words) { // Checks trigger words: is any of them unusable, and why?
   const common = words.filter((word) => BLOCKED_WORDS.includes(word)); // Everyday words; checked first because it gives the clearest explanation.
-  if (common.length) return t("commonWords", { words: common.map((word) => "\"" + word + "\"").join(", ") }); // Explain in plain words.
+  if (common.length) return t("commonWords", { words: common.map((word) => "”" + word + "”").join(", ") }); // Explain in plain words.
   const short = words.filter((word) => word.length < MIN_KEYWORD_LENGTH); // Too short.
-  if (short.length) return t("shortWords", { words: short.map((word) => "\"" + word + "\"").join(", ") }); // Explain.
+  if (short.length) return t("shortWords", { words: short.map((word) => "”" + word + "”").join(", ") }); // Explain.
   return ""; // All fine.
 } // End of wordProblem.
 
 function stepWords(panel, draft) { // Step 2: the words that make the bot answer: when should it reply?
   section(panel, t("whenTitle"), t("whenHelp")); // Heading with "?".
   panel.append(el("p", "hint", t("wordsHint"))); // Hint.
+  const asked = el("div", "bubble bubble-customer"); // The words sit in the customer's bubble, like on the question screen.
   const chips = el("div", "chips"); // Current words.
+  chips.setAttribute("translate", "no"); // Never auto-translated.
   draft.keywords.forEach((word, index) => { // One bubble per word.
     const chip = el("span", "chip", word); // The bubble.
-    const remove = button("chip-remove", "✕", () => { draft.keywords.splice(index, 1); render(); }); // ✕ removes it.
+    const remove = button("chip-remove", undefined, () => { draft.keywords.splice(index, 1); render(); }, "close"); // A thin cross removes it.
     remove.setAttribute("aria-label", t("removeWord", { word })); // Screen readers say "Ta bort ordet pris".
-    chip.append(remove); // Put ✕ in the bubble.
+    chip.append(remove); // Put the cross in the bubble.
     chips.append(chip); // Add the bubble.
   }); // End of the words.
-  panel.append(chips); // Show them.
+  asked.append(chips); // Words in the bubble.
+  if (draft.keywords.length) { const thread = el("div", "thread"); thread.append(asked); panel.append(thread); } // Show the bubble once there are words.
+  const label = el("label", null, t("wordLabel")); // "Nytt ord".
+  label.htmlFor = "edit-word"; // Linked to the box.
+  panel.append(label); // Show it.
   const row = el("div", "add-word"); // Box and button side by side.
-  const input = el("input"); // Where she types a new word.
-  Object.assign(input, { type: "text", id: "edit-word", placeholder: t("wordPlaceholder"), autocomplete: "off" }); // One-line box.
+  const input = textField(row, { id: "edit-word", name: "nytt-ord", value: "", onInput: () => {}, placeholder: t("wordPlaceholder") }); // Where she types a new word.
   input.setAttribute("autocapitalize", "off"); // Words are lowercase.
-  input.setAttribute("aria-label", t("wordPlaceholder")); // Label for screen readers.
+  input.setAttribute("enterkeyhint", "done"); // The phone's Enter key says "Klar".
   const add = () => { // Adds what she typed.
     const words = input.value.split(",").map((word) => word.trim().toLowerCase()).filter(Boolean); // One or more words, cleaned.
     if (!words.length) return; // Nothing typed.
     const problem = wordProblem(words); // Any unusable word?
-    if (problem) { state.error = problem; render(); window.scrollTo({ top: 0, behavior: "smooth" }); return; } // Explain and don't add.
+    if (problem) { state.error = problem; state.focusError = true; render(); return; } // Explain and don't add.
     words.forEach((word) => { if (!draft.keywords.includes(word)) draft.keywords.push(word); }); // Add new ones, skip duplicates.
     state.error = ""; // Clear old problems.
     render(); // Redraw with the new bubbles.
-    $("edit-word").focus(); // Ready for the next word.
+    $("edit-word").focus(); // She was typing: keep the cursor there for the next word.
   }; // End of add.
   input.addEventListener("keydown", (event) => { if (event.key === "Enter") { event.preventDefault(); add(); } }); // Enter adds the word.
-  row.append(input, button("btn btn-primary", t("addWord"), add)); // Box and button.
+  row.append(button("btn btn-primary", t("addWord"), add, "plus")); // The button.
   panel.append(row); // Show them.
 } // End of stepWords.
 
 function linkButtons(panel, textarea, onChange) { // Buttons that drop a named link into the reply where she's typing: how does she add a link?
   panel.append(el("p", "hint", t("insertLink"))); // Label.
   const row = el("div", "insert-links"); // The buttons.
-  for (const link of LINKS) { // One per named link.
-    row.append(button("btn", "+ " + link.label, () => { // E.g. "+ Prislistan".
+  for (const item of LINKS) { // One per named link.
+    row.append(button("btn", item.label, () => { // E.g. "Prislistan", with a plus icon.
       const start = textarea.selectionStart; // Where the cursor is.
       const before = textarea.value.slice(0, start); // Text before the cursor.
       const spacer = before && !/\s$/.test(before) ? " " : ""; // A space if it would stick to the previous word.
-      textarea.setRangeText(spacer + "[" + link.label + "]", start, textarea.selectionEnd, "end"); // Insert the tag.
+      textarea.setRangeText(spacer + "[" + item.label + "]", start, textarea.selectionEnd, "end"); // Insert the tag.
       onChange(textarea.value); // Save to the working copy.
       textarea.focus(); // Keep typing there.
-    })); // End of the button.
+    }, "plus")); // End of the button, with its plus icon.
   } // End of the links.
   panel.append(row); // Show them.
 } // End of linkButtons.
 
 function stepReply(panel, draft) { // Step 3: the Swedish reply: what does the bot answer?
-  section(panel, t("replyTitle"), t("replyHelp")); // Heading with "?".
+  const heading = section(panel, t("replyTitle"), t("replyHelp")); // Heading with "?", which also labels the box.
   panel.append(el("p", "hint", t("replyHint"))); // Hint.
-  const box = textBox(panel, "edit-sv", t("replyTitle"), draft.sv, (value) => { draft.sv = value; }, "textarea"); // The big box.
-  box.previousSibling.hidden = true; // The heading above already says it; keep the label for screen readers only via aria.
-  box.setAttribute("aria-label", t("replyTitle")); // Screen readers still hear the label.
+  const box = textField(panel, { id: "edit-sv", name: "svar-svenska", value: draft.sv, onInput: (value) => { draft.sv = value; }, multiline: true, labelledBy: heading.id, className: "compose-bot" }); // The big box, shaped like the bot's bubble.
   linkButtons(panel, box, (value) => { draft.sv = value; }); // Link buttons.
   const note = specialNote(draft.id); // Special rule, if any.
   if (note) panel.append(note); // Show it.
 } // End of stepReply.
 
 function stepEnglish(panel, draft) { // Step 4: the English reply: what do English-speaking customers get?
-  section(panel, t("englishTitle"), t("englishHelp")); // Heading with "?".
+  const heading = section(panel, t("englishTitle"), t("englishHelp")); // Heading with "?", which also labels the box.
   panel.append(el("p", "hint", t("englishHint"))); // Hint.
-  const box = textBox(panel, "edit-en", t("englishTitle"), draft.en, (value) => { draft.en = value; }, "textarea"); // The big box.
-  box.previousSibling.hidden = true; // Heading already says it.
-  box.setAttribute("aria-label", t("englishTitle")); // Screen readers still hear it.
+  const box = textField(panel, { id: "edit-en", name: "svar-engelska", value: draft.en, onInput: (value) => { draft.en = value; }, multiline: true, labelledBy: heading.id, className: "compose-bot" }); // The big box.
+  box.lang = "en"; // Spell-check it as English.
   linkButtons(panel, box, (value) => { draft.en = value; }); // Link buttons.
 } // End of stepEnglish.
 
 // ---------- Saving and deleting ----------
 
 function checkDraft(draft) { // Checks everything before saving: what's missing, and on which step?
-  const title = draft.title.trim(); // Name without extra spaces.
-  if (!title) return { step: 0, message: t("needTitle") }; // No name: step 1.
+  if (!draft.title.trim()) return { step: 0, message: t("needTitle") }; // No name: step 1.
   if (!draft.keywords.length) return { step: 1, message: t("needWords") }; // No words: step 2.
   const problem = wordProblem(draft.keywords); // Unusable words: step 2.
   if (problem) return { step: 1, message: problem }; // Explain.
@@ -792,7 +993,7 @@ function checkDraft(draft) { // Checks everything before saving: what's missing,
 function saveDraft() { // Checks and saves the question she's editing: how do her changes reach the bot?
   const draft = state.draft; // The working copy.
   const problem = checkDraft(draft); // Anything wrong?
-  if (problem) { state.step = problem.step; state.error = problem.message; render(); window.scrollTo(0, 0); return; } // Go to that step and explain.
+  if (problem) { state.step = problem.step; state.error = problem.message; state.focusError = true; render(); return; } // Go to that step and explain.
   const values = { // The cleaned values, links turned back into real addresses.
     title: draft.title.trim(), // Name.
     icon: draft.icon, // Picture.
@@ -804,17 +1005,21 @@ function saveDraft() { // Checks and saves the question she's editing: how do he
   const before = topic ? JSON.parse(JSON.stringify(topic)) : null; // A copy of the old version, to undo if saving fails.
   if (!topic) { topic = { id: draft.id }; state.data.topics.push(topic); } // New question: add it to the end.
   Object.assign(topic, values); // Put in the new values.
+  const saveButton = document.querySelector(".btn-save"); // The Spara button.
+  if (saveButton) saveButton.textContent = t("saving"); // Shows "Sparar…" while it works.
   let saved = false; // Becomes true only when GitHub confirms: did it really get saved?
   runBusy(async () => { // Save with buttons paused.
     state.error = ""; // Clear old problems.
     const result = await saveAnswers(t(draft.isNew ? "commitNew" : "commitEdit") + values.title); // Upload with a note saying what changed.
-    if (result === "ok") { saved = true; leaveEdit({ name: "detail", id: draft.id }); showToast(t("saved")); } // Saved: show the question and "Sparat! ✓".
+    if (result === "ok") { saved = true; leaveTo({ name: "detail", id: draft.id }); showToast(t("saved")); } // Saved: show the question and "Sparat!".
     else if (result === "badToken") logout(t("badToken")); // Key expired: back to login.
     else showProblem(t(result)); // Other problem: explain, keep her typing.
   }).then(() => { // After the attempt, whatever happened:
     if (saved || !state.data) return; // Saved, or logged out: nothing to undo.
     if (before) { for (const key of Object.keys(topic)) delete topic[key]; Object.assign(topic, before); } // Existing: restore the old version exactly.
     else state.data.topics = state.data.topics.filter((item) => item !== topic); // New: remove it again.
+    const again = document.querySelector(".btn-save"); // The Spara button, if still showing.
+    if (again) again.textContent = t("save"); // Back to "Spara".
   }); // End of the save.
 } // End of saveDraft.
 
@@ -824,7 +1029,7 @@ function deleteTopic(topic) { // Deletes a question after she confirmed: how doe
   let saved = false; // Becomes true only when GitHub confirms.
   runBusy(async () => { // Save with buttons paused.
     const result = await saveAnswers(t("commitDelete") + (topic.title || topic.id)); // Upload with a note.
-    if (result === "ok") { saved = true; state.leaving = { name: "list" }; history.back(); showToast(t("deleted")); } // Gone: step back to the list (like the back button) with "Borttaget ✓".
+    if (result === "ok") { saved = true; leaveTo({ name: "list" }); showToast(t("deleted")); } // Gone: back to the list with "Borttaget".
     else if (result === "badToken") logout(t("badToken")); // Key expired: back to login.
     else showProblem(t(result)); // Other problem: explain.
   }).then(() => { // After the attempt:
@@ -839,45 +1044,25 @@ function deleteTopic(topic) { // Deletes a question after she confirmed: how doe
 
 function logout(message) { // Forgets the key on this phone and shows login: how does she log out, or get sent back?
   localStorage.removeItem(TOKEN_KEY); // Delete the saved key.
-  Object.assign(state, { token: "", data: null, sha: "", fixed: null, draft: null, view: { name: "list" }, testResult: null }); // Forget everything loaded.
+  Object.assign(state, { token: "", data: null, sha: "", fixed: null, draft: null, view: { name: "list" }, testResult: null, notice: null }); // Forget everything loaded.
   renderLogin(message); // Show login, with the reason if there is one.
+  if (message) focusLogin(); // Point at the reason, so she notices why she's here.
 } // End of logout.
+
+function focusLogin() { // Moves focus to the login message: does she notice why she's here?
+  document.querySelector("#app .focus-target")?.focus({ preventScroll: true }); // Focus the message.
+} // End of focusLogin.
 
 async function login() { // Checks a pasted key by loading the answers with it: is the key good?
   const token = $("token-input").value.trim(); // The pasted key, without stray spaces.
-  if (!token) { renderLogin(t("enterKey")); return; } // Empty box: ask her to paste it.
+  if (!token) { renderLogin(t("enterKey")); focusLogin(); return; } // Empty box: explain what to do.
   state.token = token; // Use this key.
-  if (await loadAll()) { localStorage.setItem(TOKEN_KEY, token); history.replaceState({ name: "list" }, ""); go({ name: "list" }, { push: false }); } // Good key: remember it and show the list.
+  if (await loadAll()) { localStorage.setItem(TOKEN_KEY, token); trail.splice(0, trail.length, currentHash()); show(parseHash(location.hash)); } // Good key: remember it and show the screen in the address.
 } // End of login.
 
 async function startUp() { // Loads everything when the page opens with a saved key: is she ready to go?
-  if (await loadAll()) { history.replaceState({ name: "list" }, ""); go({ name: "list" }, { push: false }); } // Loaded: show the list.
+  if (await loadAll()) { trail.splice(0, trail.length, currentHash()); show(parseHash(location.hash)); } // Loaded: show the screen in the address (usually the start page).
 } // End of startUp.
-
-history.scrollRestoration = "manual"; // The page decides where to scroll after going back, not the browser: does every screen start at its top?
-
-window.addEventListener("popstate", (event) => { // The phone's back button (or our back buttons) was used: where should she go?
-  const target = event.state || { name: "list" }; // The screen to go back to.
-  if (!state.data) return; // Not logged in: nothing to do.
-  if (state.leaving) { // We're leaving the editor on purpose.
-    const after = state.leaving; // Where we meant to go.
-    state.leaving = null; // Done with that.
-    const same = after.name === target.name && after.id === target.id; // Is that the screen we've landed on?
-    go(after, { push: !same, keepNotice: true }); // Go there, adding a back step only if it's a new screen.
-    return; // Handled.
-  } // End of leaving.
-  if (state.view.name === "edit" && isDirty()) { // Back pressed while editing with unsaved changes.
-    history.pushState(state.view, ""); // Stay on the editor.
-    state.confirmCancel = true; // Ask whether to throw the changes away.
-    render(); // Show the question.
-    window.scrollTo(0, 0); // At the top.
-    return; // Wait for her answer.
-  } // End of the unsaved check.
-  if (state.view.name === "edit") state.draft = null; // Leaving the editor with nothing changed.
-  go(target, { push: false }); // Show the earlier screen.
-}); // End of the back button handling.
-
-window.addEventListener("beforeunload", (event) => { if (isDirty()) event.preventDefault(); }); // Warn before closing the page with unsaved changes: will her typing be lost?
 
 $("lang-button").addEventListener("click", () => { // Language link tapped.
   state.lang = state.lang === "sv" ? "en" : "sv"; // Switch.

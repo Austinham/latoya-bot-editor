@@ -2,22 +2,28 @@
 <html lang="sv"><!-- The page starts here; Swedish is the language: what language is the page in? -->
 <head><!-- Settings about the page, not shown on screen: how should the browser treat it? -->
   <meta charset="utf-8"><!-- Read the text as UTF-8 so å, ä and ö show correctly: will Swedish letters look right? -->
-  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover"><!-- Fit the phone's screen, including phones with rounded corners: will it be readable without zooming? -->
-  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; connect-src https://api.github.com; img-src 'self'; base-uri 'none'; form-action 'none'"><!-- Only our own files may run, and the page may only talk to GitHub: could injected code steal the key? -->
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover"><!-- Fit the phone's screen, including rounded corners; zooming stays allowed: can she pinch to enlarge if she needs to? -->
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; connect-src https://api.github.com; img-src 'self'; base-uri 'none'; form-action 'none'"><!-- Only our own files may load, and the page may only talk to GitHub: could injected code steal the key? -->
   <meta name="referrer" content="no-referrer"><!-- Don't tell other sites where a tapped link came from: does opening a link leak this page's address? -->
   <meta name="robots" content="noindex, nofollow"><!-- Ask search engines not to list this page: will strangers find it on Google? -->
-  <meta name="theme-color" content="#7a3b5e"><!-- Colours the phone's top bar to match the page: does it look like one app? -->
+  <meta name="color-scheme" content="light"><!-- This page is light only, so phones in dark mode don't recolour boxes oddly: will the boxes look as designed? -->
+  <meta name="theme-color" content="#fffdfc"><!-- The phone's top bar matches the warm white page: does it look like one calm surface? -->
   <title>Latoyas mejlbot</title><!-- Name in the browser tab and under the home-screen icon: what is this page called? -->
+  <link rel="preload" href="fonts/atkinson-hyperlegible-next-latin.woff2" as="font" type="font/woff2" crossorigin><!-- Start loading the easy-to-read font straight away: does the text appear in the right font without a jump? -->
+  <link rel="preload" href="fonts/cormorant-garamond-500-latin.woff2" as="font" type="font/woff2" crossorigin><!-- Same for the serif used in the salon's name at the top. -->
   <link rel="stylesheet" href="style.css"><!-- Load the look of the page: how should it be styled? -->
   <script src="app.js" defer></script><!-- Load the page's logic after the page is built: what makes the buttons work? -->
 </head><!-- End of the settings. -->
 <body><!-- Everything shown on screen: what does she see? -->
-  <header class="top"><!-- The coloured bar at the top: what's always visible? -->
-    <h1 data-text="appTitle">Latoyas mejlbot</h1><!-- Page heading, swapped to the chosen language by app.js: what is this page? -->
-  </header><!-- End of the top bar. -->
+  <a class="skip-link" href="#app" data-text="skip">Hoppa till innehållet</a><!-- Hidden until a keyboard user tabs to it, then jumps past the header: can keyboard users get straight to the content? -->
 
-  <main id="app"><!-- The one area app.js fills with the current screen (list, question, editing or login): what is she looking at? -->
-    <p class="loading" data-text="loading">Hämtar svaren …</p><!-- Shown for a moment while the page starts: is something happening? -->
+  <header class="top"><!-- The salon's name and the page title at the top, on the same calm background: what is this page? -->
+    <p class="wordmark" translate="no">Latoya Hår &amp; Skönhet</p><!-- The salon's name as a spaced serif wordmark; translate="no" stops browser translation from mangling it: whose bot is this? -->
+    <h1 data-text="appTitle">Latoyas mejlbot</h1><!-- Page heading under it, swapped to the chosen language by app.js. -->
+  </header><!-- End of the title area. -->
+
+  <main id="app" tabindex="-1"><!-- The one area app.js fills with the current screen (list, question, editing or login); tabindex lets the skip link land here: what is she looking at? -->
+    <p class="loading" data-text="loading">Hämtar svaren…</p><!-- Shown for a moment while the page starts: is something happening? -->
   </main><!-- End of the main area. -->
 
   <div id="toast" class="toast" role="status" aria-live="polite" hidden></div><!-- Big green "Sparat! ✓" message that pops up and fades, read aloud by screen readers: did it work? -->
