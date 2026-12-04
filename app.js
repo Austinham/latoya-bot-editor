@@ -854,6 +854,8 @@ async function startUp() { // Loads everything when the page opens with a saved 
   if (await loadAll()) { history.replaceState({ name: "list" }, ""); go({ name: "list" }, { push: false }); } // Loaded: show the list.
 } // End of startUp.
 
+history.scrollRestoration = "manual"; // The page decides where to scroll after going back, not the browser: does every screen start at its top?
+
 window.addEventListener("popstate", (event) => { // The phone's back button (or our back buttons) was used: where should she go?
   const target = event.state || { name: "list" }; // The screen to go back to.
   if (!state.data) return; // Not logged in: nothing to do.
