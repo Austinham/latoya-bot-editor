@@ -1,0 +1,41 @@
+<!DOCTYPE html><!-- Tells the browser this is a modern web page: which rules should it follow? -->
+<html lang="sv"><!-- The page starts here; Swedish is the default language: what language is the page in? -->
+<head><!-- Settings about the page, not shown on screen: how should the browser treat it? -->
+  <meta charset="utf-8"><!-- Read the text as UTF-8 so å, ä and ö show correctly: will Swedish letters look right? -->
+  <meta name="viewport" content="width=device-width, initial-scale=1"><!-- Fit the page to the phone's screen width: will it be readable on a phone without zooming? -->
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; connect-src https://api.github.com; img-src 'self'; base-uri 'none'; form-action 'none'"><!-- Only our own files may run, and the page may only talk to GitHub: could injected code steal the login? -->
+  <meta name="referrer" content="no-referrer"><!-- Don't tell other sites where a clicked link came from: does opening a link leak this page's address? -->
+  <meta name="robots" content="noindex, nofollow"><!-- Ask search engines not to list this page: will strangers find it on Google? -->
+  <title>Latoya – svar från mejlboten</title><!-- Name in the browser tab and on the home-screen icon: what is this page called? -->
+  <link rel="stylesheet" href="style.css"><!-- Load the look of the page: how should it be styled? -->
+  <script src="app.js" defer></script><!-- Load the page's logic after the page is built: what makes the buttons work? -->
+</head><!-- End of the settings. -->
+<body><!-- Everything shown on screen: what does she see? -->
+  <header class="top"><!-- The bar at the top of the page: what's always visible? -->
+    <h1 data-text="appTitle">Mejlbotens svar</h1><!-- Page heading, swapped to the chosen language by app.js: what is this page? -->
+    <div class="top-buttons"><!-- Small buttons in the top bar: what can she change from anywhere? -->
+      <button type="button" id="lang-button" class="small">English</button><!-- Switch the page between Swedish and English: which language does she prefer? -->
+      <button type="button" id="logout-button" class="small" hidden data-text="logout">Logga ut</button><!-- Forget the login on this phone; hidden until logged in: how does she log out? -->
+    </div><!-- End of the top buttons. -->
+  </header><!-- End of the top bar. -->
+
+  <main><!-- The main content of the page: what is she working with? -->
+    <p id="status" class="status" role="status" aria-live="polite" hidden></p><!-- Messages like "Sparat!" or errors, read aloud by screen readers: what just happened? -->
+
+    <section id="login-view" hidden><!-- The login screen, shown until she's logged in: how does she get in? -->
+      <h2 data-text="loginTitle">Logga in</h2><!-- Heading for the login screen. -->
+      <p data-text="loginHelp">Klistra in din nyckel. Du behöver bara göra det en gång på den här telefonen.</p><!-- Short explanation: what should she type? -->
+      <label for="token-input" data-text="tokenLabel">Nyckel</label><!-- Label for the key box: what goes in the box? -->
+      <input id="token-input" type="password" autocomplete="off" autocapitalize="off" spellcheck="false"><!-- The box for the secret key, hidden like a password: where does she paste it? -->
+      <button type="button" id="login-button" class="primary" data-text="loginButton">Logga in</button><!-- Checks the key with GitHub: can she get in? -->
+    </section><!-- End of the login screen. -->
+
+    <section id="editor-view" hidden><!-- The editing screen, shown after login: where does she change the answers? -->
+      <p class="help" data-text="intro">Varje kort är en typ av fråga. När ett kundmejl innehåller något av orden svarar boten med texten. "Hej! Tack för ditt mejl." och signaturen läggs till automatiskt.</p><!-- Explains how the cards work: what does each card do? -->
+      <p class="help" data-text="safetyNote">Klagomål och frågor om chefen eller pengar tillbaka går alltid till dig, oavsett vad som står här.</p><!-- Reassures her that complaints still come to her: can a card ever answer a complaint? -->
+      <div id="topics"></div><!-- Empty box that app.js fills with one card per topic: where do the cards go? -->
+      <button type="button" id="add-button" class="primary wide" data-text="addTopic">+ Lägg till ny fråga</button><!-- Adds a new empty card: how does she add a new kind of question? -->
+    </section><!-- End of the editing screen. -->
+  </main><!-- End of the main content. -->
+</body><!-- End of what's shown on screen. -->
+</html><!-- End of the page. -->

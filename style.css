@@ -1,0 +1,97 @@
+/* Look of the reply editor. Phone first: big text, big buttons, one column. What should the page look like? */
+
+* { box-sizing: border-box; } /* Widths include padding and borders, so boxes never spill off the screen: will everything fit? */
+
+body { /* The whole page: what's the base look? */
+  margin: 0; /* No gap around the page edge: does it use the full screen? */
+  font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; /* The phone's own font: does it feel familiar to read? */
+  font-size: 17px; /* Larger than default so it's easy to read on a phone: can she read it without glasses? */
+  line-height: 1.5; /* Space between lines: is long text comfortable to read? */
+  color: #2b2326; /* Very dark brown-grey text: is the text clear but soft? */
+  background: #f7f1ee; /* Warm off-white background, salon feel: what colour is behind the cards? */
+} /* End of the page look. */
+
+.top { /* The bar at the top: how does the header look? */
+  position: sticky; /* Stays at the top while scrolling: can she always reach "Logga ut"? */
+  top: 0; /* Stick to the very top edge. */
+  z-index: 1; /* Sit above the cards when scrolling: will the cards slide under it? */
+  display: flex; /* Lay out the title and buttons in a row: how are they arranged? */
+  align-items: center; /* Line them up vertically in the middle. */
+  justify-content: space-between; /* Title on the left, buttons on the right. */
+  gap: 8px; /* A little space between them. */
+  padding: 10px 16px; /* Breathing room inside the bar. */
+  background: #6b3f4f; /* Deep plum: what colour is the bar? */
+  color: #fff; /* White text on the plum bar. */
+} /* End of the top bar look. */
+
+.top h1 { font-size: 19px; margin: 0; } /* Heading size in the bar, no extra space: how big is the title? */
+.top-buttons { display: flex; gap: 8px; } /* The two small buttons side by side: how are they arranged? */
+
+main { max-width: 640px; margin: 0 auto; padding: 16px; } /* Content column, centred on bigger screens: how wide is the content? */
+
+h2 { font-size: 20px; margin: 0 0 8px; } /* Card and screen headings: how big are section titles? */
+.help { color: #5c5156; margin: 0 0 12px; } /* Explanation text, slightly lighter: how do hints look? */
+
+.status { padding: 12px 14px; border-radius: 10px; background: #e3f1e6; color: #1e5a2d; font-weight: 600; } /* Green message box for "Saved!": how do good messages look? */
+.status.error { background: #fbe3e3; color: #8a1c1c; } /* Red version for problems: how do error messages look? */
+
+.card { /* One topic card: how does a card look? */
+  background: #fff; /* White card on the warm background. */
+  border-radius: 14px; /* Rounded corners: does it look friendly? */
+  padding: 16px; /* Space inside the card. */
+  margin: 0 0 16px; /* Space between cards. */
+  box-shadow: 0 1px 4px rgba(60, 30, 40, 0.12); /* Soft shadow so cards stand out: can she tell cards apart? */
+} /* End of the card look. */
+
+.card.editing { outline: 3px solid #b5838d; } /* Pink outline on the card being edited: which card is open? */
+
+.label { display: block; font-size: 14px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.04em; color: #8a6b74; margin: 14px 0 4px; } /* Small headings inside cards like "SVAR PÅ SVENSKA": what part of the card is this? */
+
+.reply { white-space: pre-wrap; margin: 0; overflow-wrap: anywhere; } /* Shows reply text with its line breaks, and breaks long links: does the text look like the email will? */
+
+.chips { display: flex; flex-wrap: wrap; gap: 6px; } /* Keywords as small bubbles that wrap onto new lines: how are trigger words shown? */
+.chip { background: #f1e4e8; color: #6b3f4f; border-radius: 999px; padding: 2px 10px; font-size: 15px; } /* One keyword bubble: how does each word look? */
+
+.links { list-style: none; padding: 0; margin: 0; } /* List of links in the reply, no bullets: how are links listed? */
+.links li { margin: 4px 0; overflow-wrap: anywhere; } /* One link per line, long links break: can she see the whole link? */
+.links a { color: #6b3f4f; } /* Link colour matches the plum theme. */
+
+.note { background: #fdf6e3; border-radius: 10px; padding: 10px 12px; font-size: 15px; margin: 12px 0 0; } /* Yellow info box, e.g. on the booking card: what special rule applies here? */
+
+label { display: block; font-weight: 700; margin: 14px 0 4px; } /* Labels above the edit boxes: what goes in this box? */
+
+input, textarea { /* Text boxes: how do the edit fields look? */
+  width: 100%; /* Full width of the card: is there room to type? */
+  font: inherit; /* Same font and size as the page: is typed text easy to read? */
+  padding: 10px 12px; /* Space inside the box. */
+  border: 1px solid #cdbcc2; /* Soft border: where does the box start and end? */
+  border-radius: 10px; /* Rounded corners to match the cards. */
+  background: #fff; /* White inside. */
+} /* End of the text box look. */
+
+textarea { min-height: 140px; resize: vertical; } /* Reply boxes are tall and can be stretched taller: is there room for a whole paragraph? */
+input:focus, textarea:focus { outline: 3px solid #b5838d; border-color: #b5838d; } /* Pink ring around the box she's typing in: where is she typing? */
+
+.hint { font-size: 14px; color: #6e6267; margin: 4px 0 0; } /* Small hint under a box: how should she fill it in? */
+
+.insert-row { display: flex; flex-wrap: wrap; gap: 6px; margin: 6px 0 0; } /* Row of "insert link" buttons under a reply box: how are they laid out? */
+
+.row { display: flex; flex-wrap: wrap; gap: 8px; margin: 16px 0 0; } /* Row of action buttons at the bottom of a card: how are Edit/Delete arranged? */
+
+button { /* All buttons: what's the base button look? */
+  font: inherit; /* Same font as the page. */
+  min-height: 44px; /* At least 44px tall, the size fingers can hit easily: is it easy to tap? */
+  padding: 8px 16px; /* Space inside the button. */
+  border-radius: 10px; /* Rounded corners. */
+  border: 1px solid #6b3f4f; /* Plum border. */
+  background: #fff; /* White inside. */
+  color: #6b3f4f; /* Plum text. */
+  cursor: pointer; /* Hand cursor on computers: does it look clickable? */
+} /* End of the base button look. */
+
+button.primary { background: #6b3f4f; color: #fff; } /* Filled plum button for the main action, e.g. Save: which button matters most? */
+button.danger { border-color: #a33a3a; color: #a33a3a; } /* Red outline for Delete: which button is risky? */
+button.small { min-height: 36px; padding: 4px 10px; font-size: 15px; border-color: #fff; background: transparent; color: #fff; } /* Small white buttons in the top bar: how do header buttons look? */
+button.chip-button { min-height: 36px; padding: 4px 12px; font-size: 15px; } /* Smaller "insert link" buttons: how do link shortcut buttons look? */
+button.wide { width: 100%; } /* Full-width button, e.g. "Add new question": is it easy to hit? */
+button:disabled { opacity: 0.5; cursor: wait; } /* Faded while saving: is something happening? */
