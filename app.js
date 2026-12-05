@@ -41,7 +41,9 @@ const ICON_SHAPES = { // Thin line icons, drawn on a 24×24 grid: lines ("d"), c
   check: { d: ["M4.5 12.5l5 5 10-11"] }, // A tick, for "done".
   send: { d: ["M22 2L11 13", "M22 2l-7 20-4-9-9-4z"] }, // A paper plane, for "the bot sends replies itself".
   close: { d: ["M6 6l12 12", "M18 6L6 18"] }, // A cross, for removing.
+  sun: { c: [[12, 12, 4]], d: ["M12 2v2", "M12 20v2", "M4.9 4.9l1.4 1.4", "M17.7 17.7l1.4 1.4", "M2 12h2", "M20 12h2", "M4.9 19.1l1.4-1.4", "M17.7 6.3l1.4-1.4"] }, // A sun, for "Jag är ledig".
 }; // End of the icon shapes.
+const HOLIDAY_MAX_DAYS = 366; // The return day may be at most a year ahead, which catches a mistyped year: how far ahead can she pick?
 const TOPIC_ICONS = [ // The icons she can choose for a question, with names screen readers say: which icons are offered?
   { name: "calendar", sv: "Kalender", en: "Calendar" }, // Booking.
   { name: "tag", sv: "Prislapp", en: "Price tag" }, // Prices.
@@ -61,6 +63,7 @@ const OLD_ICONS = { "📅": "calendar", "💰": "tag", "🔄": "refresh", "📍"
 const iconName = (value) => (TOPIC_ICONS.some((item) => item.name === value) ? value : OLD_ICONS[value] || DEFAULT_ICON); // The line icon for a stored value, old or new: which icon should a question show?
 const URL_PATTERN = /https?:\/\/[^\s<>"[\]]+/g; // Finds web addresses in a reply: where are the links in the text?
 const REDUCED_MOTION = window.matchMedia("(prefers-reduced-motion: reduce)"); // Whether her phone asks for less movement: should animations be skipped?
+const FINE_POINTER = window.matchMedia("(pointer: fine)"); // True on a computer with a mouse, false on a phone: may we put the cursor in a box without popping up a keyboard?
 
 const TEXT = { // Every word the page shows, in everyday Swedish and English, with proper quotation marks: what does each button and message say?
   sv: { // Swedish texts.
@@ -115,6 +118,33 @@ const TEXT = { // Every word the page shows, in everyday Swedish and English, wi
     modeSavedDraft: "Boten skriver nu utkast", // After switching to draft.
     commitModeSend: "Läge: boten skickar svar själv", // Save note, send mode.
     commitModeDraft: "Läge: boten skriver utkast", // Save note, draft mode.
+    holidayTitle: "Ledighet", // Holiday switch heading.
+    holidayHelp: "När du är ledig får alla som mejlar ett kort svar om att du är borta och vilken dag du är tillbaka, med länken till bokningssidan. Alla mejl flaggas så att du ser dem när du kommer tillbaka.", // Holiday "?" explanation.
+    holidayOff: "Jag är ledig", // The switch, off.
+    holidayOffSub: "Tryck här när du ska vara borta. Kunderna får då ett frånvarosvar.", // The switch, second line.
+    holidayOnTitle: "Du är ledig", // The switch, on.
+    holidayBack: "Tillbaka {date}", // When she's back, e.g. "Tillbaka den 27 december".
+    holidayDateLabel: "Vilken dag är du tillbaka?", // Date box label.
+    holidayDateHint: "Från den dagen svarar boten som vanligt igen, av sig själv. Vet du inte än? Lämna rutan tom, så står det att du är tillbaka snart. Då slår du av det själv när du är tillbaka.", // Under the date box.
+    holidayTurnOn: "Slå på ledigt", // Confirm going on holiday.
+    holidaySaveDate: "Spara dagen", // Save a changed date.
+    holidayChangeDate: "Ändra dagen", // Change the return day.
+    holidayEnd: "Jag är tillbaka nu", // Turn holiday off.
+    holidayPreview: "Så här svarar boten alla som mejlar:", // Label above the away reply.
+    holidaySafe: "Alla mejl flaggas så att du ser dem när du är tillbaka. Klagomål får bara ett utkast, de skickas aldrig av sig själva.", // What stays safe.
+    holidayPast: "Välj en dag efter i dag. Boten svarar som vanligt igen från den dag du väljer.", // Date today or earlier.
+    holidayFar: "Välj en dag inom ett år. Kolla att året stämmer.", // Date too far ahead.
+    holidayBadDate: "Datumet går inte att läsa. Välj dagen igen i rutan.", // Not a real date.
+    holidaySavedOn: "Du är ledig nu. Kunderna får frånvarosvaret.", // After turning on.
+    holidaySavedDate: "Den nya dagen är sparad.", // After changing the date.
+    holidaySavedOff: "Välkommen tillbaka! Boten svarar som vanligt igen.", // After turning off.
+    holidayUnavailable: "Det gick inte att läsa om du är ledig just nu. Ladda om sidan för att försöka igen.", // Settings couldn't be read.
+    holidayConflict: "Ledigheten ändrades på ett annat ställe samtidigt. Ladda om sidan och försök igen.", // Someone changed it first.
+    commitHolidayOn: "Ledig, tillbaka {date}", // Save note, on.
+    commitHolidayOff: "Tillbaka från ledigheten", // Save note, off.
+    testHolidayDraft: "Du är ledig, så kunden får frånvarosvaret. Det hamnar i Utkast, och mejlet flaggas så att du ser det när du är tillbaka.", // Holiday result in draft mode.
+    testHolidaySend: "Du är ledig, så kunden får frånvarosvaret direkt. Mejlet flaggas så att du ser det när du är tillbaka.", // Holiday result in send mode.
+    testHolidayHandoff: "Du är ledig, men det här låter som ett klagomål eller att kunden vill prata med dig. Frånvarosvaret hamnar därför bara i Utkast, och mejlet flaggas.", // Holiday result for a complaint.
     testUnknown: "Boten känner inte igen frågan. Den svarar inte, utan markerar mejlet så att du ser det och kan svara själv.", // No match result.
     testNothingSent: "Inget skickades. Det här var bara ett test.", // Reassurance under every result.
     typing: "Boten skriver…", // Screen-reader text for the dots.
@@ -232,6 +262,33 @@ const TEXT = { // Every word the page shows, in everyday Swedish and English, wi
     modeSavedDraft: "The bot now writes drafts", // After switching to draft.
     commitModeSend: "Läge: boten skickar svar själv", // Save note, send mode (kept Swedish in the history).
     commitModeDraft: "Läge: boten skriver utkast", // Save note, draft mode.
+    holidayTitle: "Time off", // Holiday switch heading.
+    holidayHelp: "While you're off, everyone who emails gets a short reply saying you're away and which day you're back, with the link to the booking page. Every email is flagged so you see it when you're back.", // Holiday "?" explanation.
+    holidayOff: "I'm on holiday", // The switch, off.
+    holidayOffSub: "Tap here when you'll be away. Customers then get an away reply.", // The switch, second line.
+    holidayOnTitle: "You're on holiday", // The switch, on.
+    holidayBack: "Back {date}", // When she's back, e.g. "Back on 27 December".
+    holidayDateLabel: "Which day are you back?", // Date box label.
+    holidayDateHint: "From that day the bot answers as usual again, by itself. Don't know yet? Leave the box empty and the reply says you'll be back soon. Then you switch it off yourself when you're back.", // Under the date box.
+    holidayTurnOn: "Turn on holiday", // Confirm going on holiday.
+    holidaySaveDate: "Save the day", // Save a changed date.
+    holidayChangeDate: "Change the day", // Change the return day.
+    holidayEnd: "I'm back now", // Turn holiday off.
+    holidayPreview: "This is what the bot replies to everyone who emails:", // Label above the away reply.
+    holidaySafe: "Every email is flagged so you see it when you're back. Complaints only get a draft, they're never sent by themselves.", // What stays safe.
+    holidayPast: "Choose a day after today. The bot answers as usual again from the day you choose.", // Date today or earlier.
+    holidayFar: "Choose a day within a year. Check that the year is right.", // Date too far ahead.
+    holidayBadDate: "The date can't be read. Choose the day again in the box.", // Not a real date.
+    holidaySavedOn: "You're on holiday now. Customers get the away reply.", // After turning on.
+    holidaySavedDate: "The new day is saved.", // After changing the date.
+    holidaySavedOff: "Welcome back! The bot answers as usual again.", // After turning off.
+    holidayUnavailable: "Couldn't read whether you're on holiday right now. Reload the page to try again.", // Settings couldn't be read.
+    holidayConflict: "Your time off was changed somewhere else at the same time. Reload the page and try again.", // Someone changed it first.
+    commitHolidayOn: "Ledig, tillbaka {date}", // Save note, on (kept Swedish in the history).
+    commitHolidayOff: "Tillbaka från ledigheten", // Save note, off.
+    testHolidayDraft: "You're on holiday, so the customer gets the away reply. It goes to Drafts, and the email is flagged so you see it when you're back.", // Holiday result in draft mode.
+    testHolidaySend: "You're on holiday, so the customer gets the away reply straight away. The email is flagged so you see it when you're back.", // Holiday result in send mode.
+    testHolidayHandoff: "You're on holiday, but this sounds like a complaint or the customer wants to talk to you. So the away reply only goes to Drafts, and the email is flagged.", // Holiday result for a complaint.
     testUnknown: "The bot doesn't recognise the question. It won't reply, but marks the email so you see it and can answer yourself.", // No match result.
     testNothingSent: "Nothing was sent. This was only a test.", // Reassurance.
     typing: "The bot is writing…", // Screen-reader text for the dots.
@@ -310,6 +367,10 @@ const state = { // Everything the page remembers while it's open: what's the cur
   settingsStatus: "", // "ok" (read), "missing" (no file yet) or "error" (couldn't read): do we know the mode?
   confirmSend: false, // True while the "Send replies yourself?" question is showing: is she about to turn on sending?
   modeSaved: "", // The message shown under the switch right after a change, e.g. "Boten skickar nu svar själv": did her choice get saved?
+  holidayForm: false, // True while the "Vilken dag är du tillbaka?" box is open: is she choosing a return day?
+  holidayDate: "", // The day picked in that box, e.g. "2026-12-27", or empty for "snart": when is she back?
+  holidayError: "", // A problem with the picked day, shown in the box: must she pick another day?
+  holidaySaved: "", // The green line under the holiday switch right after a change: did it get saved?
   view: { name: "list" }, // The screen being shown: list, detail (one question) or edit: where is she?
   draft: null, // The question being edited, as she types it: what has she changed so far?
   draftStart: "", // The draft as it was when editing began, to spot unsaved changes: has she changed anything?
@@ -594,11 +655,56 @@ function namedStaff(text) { // Same as bot.py: did they name a stylist?
   return person ? { name: person.name, link: state.fixed.staff_link_base + person.id } : null; // Their name and booking link, or nobody.
 } // End of namedStaff.
 
+function isoDate(day) { // Writes a date as "2026-12-27", in the phone's own time zone (Sweden for her): what is this day called in settings.json?
+  return [day.getFullYear(), String(day.getMonth() + 1).padStart(2, "0"), String(day.getDate()).padStart(2, "0")].join("-"); // Year, month and day, with leading zeros.
+} // End of isoDate.
+
+function todayIso(plusDays) { // Today's date, or a day a few days from now, as "2026-12-05": what day is it?
+  const day = new Date(); // Now.
+  day.setDate(day.getDate() + (plusDays || 0)); // Move ahead if asked; the browser handles month and year ends.
+  return isoDate(day); // As text.
+} // End of todayIso.
+
+function validDate(text) { // Checks a "2026-12-27" date the way bot.py reads it: is it a real day?
+  if (typeof text !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(text)) return false; // Not that shape.
+  const [year, month, day] = text.split("-").map(Number); // Its parts.
+  const check = new Date(year, month - 1, day); // Build it…
+  return check.getFullYear() === year && check.getMonth() === month - 1 && check.getDate() === day; // …and make sure it didn't roll over, like 31 February.
+} // End of validDate.
+
+function currentHoliday() { // Her holiday, read exactly like bot.py's read_settings: {until: "2026-12-27" or null}, or null if she's working: is she away right now?
+  if (state.settingsStatus !== "ok") return null; // No file or unreadable: the bot treats that as working.
+  const holiday = state.settings.holiday; // E.g. {"on": true, "until": "2026-12-27"}.
+  if (!holiday || typeof holiday !== "object" || holiday.on !== true) return null; // Not clearly switched on.
+  const until = validDate(holiday.until) ? holiday.until : null; // The return day, or null for "snart".
+  if (until && until <= todayIso()) return null; // The return day has come: the bot answers as usual again.
+  return { until }; // She's away.
+} // End of currentHoliday.
+
+function holidayDateText(until, lang) { // Same as bot.py's holiday_date_text: "den 27 december", "on 27 December 2027" or "snart": when is she back, in words?
+  const fixed = state.fixed; // The fixed texts, with month names.
+  if (!until) return fixed ? fixed.holiday_date["no_date_" + lang] : lang === "sv" ? "snart" : "soon"; // No day chosen.
+  const [year, month, day] = until.split("-").map(Number); // Its parts.
+  const thisYear = new Date().getFullYear(); // The year now.
+  const yearText = year !== thisYear ? " " + year : ""; // The year only when it isn't this year.
+  if (!fixed) return (lang === "sv" ? "den " : "on ") + new Date(year, month - 1, day).toLocaleDateString(lang === "sv" ? "sv-SE" : "en-GB", { day: "numeric", month: "long" }) + yearText; // Fixed texts missing: the browser's own month names.
+  return fixed.holiday_date[lang].split("{day}").join(String(day)).split("{month}").join(fixed.months[lang][month - 1]) + yearText; // E.g. "den 27 december".
+} // End of holidayDateText.
+
+function holidayReply(lang, until) { // Same as bot.py's holiday_reply: both languages, hers first, then the signature: what do customers get while she's away?
+  const fixed = state.fixed; // The fixed texts.
+  const other = lang === "sv" ? "en" : "sv"; // The other language.
+  const parts = [lang, other].map((code) => fixed.holiday[code].split("{date}").join(holidayDateText(until, code)).split("{link}").join(fixed.booking_link)); // Both texts, date and link filled in.
+  return parts.join("\n\n") + "\n\n" + fixed.signature[lang]; // Both, then the signature.
+} // End of holidayReply.
+
 function simulate(body) { // Runs a pretend email through the same steps as bot.py's handle(): what would the bot do?
   const fixed = state.fixed; // The fixed texts.
   const text = stripQuoted("\n" + body); // Same as the bot: empty subject, a line break, then the text.
   const lang = isSwedish(text) ? "sv" : "en"; // Reply language.
   const result = classify(text, usableTopics()); // The decision.
+  const holiday = currentHoliday(); // Is she away?
+  if (holiday) return { kind: "holiday", handoff: result.kind === "handoff", topics: [], lang, reply: holidayReply(lang, holiday.until) }; // Away: everyone gets the away reply; complaints only as a draft.
   const signature = "\n\n" + fixed.signature[lang]; // The sign-off.
   if (result.kind === "handoff") return { ...result, lang, reply: fixed.handoff[lang] + signature }; // Hand-off reply.
   if (result.kind === "unknown") return { ...result, lang, reply: "" }; // No reply.
@@ -661,7 +767,7 @@ function show(view) { // Draws a screen for an address: what should she see now?
     } // End of starting.
   } else state.draft = null; // Any other screen: nothing being edited.
   state.view = view; // Remember the screen.
-  Object.assign(state, { confirmDelete: false, confirmCancel: false, confirmSend: false, modeSaved: "", englishOpen: false, error: "", notice: null }); // Fresh screen: close any open boxes and old messages.
+  Object.assign(state, { confirmDelete: false, confirmCancel: false, confirmSend: false, modeSaved: "", holidayForm: false, holidayError: "", holidaySaved: "", englishOpen: false, error: "", notice: null }); // Fresh screen: close any open boxes and old messages.
   render(); // Draw it.
   window.scrollTo(0, 0); // Start at the top.
 } // End of show.
@@ -778,7 +884,7 @@ function currentMode() { // The mode the bot will use, read exactly like bot.py 
 } // End of currentMode.
 
 function renderModeSwitch(app) { // Draws the big draft/send switch at the top of the start page: how does the bot reply right now?
-  const box = el("section", "panel"); // The switch part.
+  const box = el("section", "block"); // The switch part, with a hairline above it, under the holiday part.
   const heading = section(box, t("modeTitle"), t("modeHelp")); // Heading with "?".
   if (state.settingsStatus === "error") { box.append(el("p", "note", t("modeUnavailable"))); app.append(box); return; } // Couldn't read it: say so, show no switch.
   const now = currentMode(); // Which option is on.
@@ -835,8 +941,123 @@ function setMode(mode) { // Saves the new mode to settings.json: how does her ch
   }); // End of the save.
 } // End of setMode.
 
-function renderList(app) { // Draws the start page: the draft/send switch, the test conversation, then the list of questions: what does she see first?
-  renderModeSwitch(app); // The switch comes first.
+function holidayWords(titleKey, subText, isOn) { // The words inside the big holiday option: title, one line, and "På nu" when it's on: what does the option say?
+  const words = el("span", "mode-text"); // The words.
+  words.append(el("span", "mode-title", t(titleKey)), el("span", "mode-sub", subText)); // Name and one plain line.
+  if (isOn) words.append(withIcon(el("span", "mode-on", t("modeOn")), "check")); // "På nu" with a tick.
+  return words; // Hand them back.
+} // End of holidayWords.
+
+function renderHoliday(app) { // Draws the "Jag är ledig" switch at the very top of the start page: is she away, and until when?
+  const box = el("section", "panel"); // The holiday part.
+  section(box, t("holidayTitle"), t("holidayHelp")); // Heading with "?".
+  if (state.settingsStatus === "error") { box.append(el("p", "note", t("holidayUnavailable"))); app.append(box); return; } // Couldn't read it: say so, show no switch.
+  const holiday = currentHoliday(); // Is she away right now?
+  if (holiday) { // She's away: show it as a status, like an option that is on.
+    const status = el("div", "mode-option holiday-status"); // Looks like the big option, but isn't a button, so a tap can't switch anything by mistake.
+    status.append(lineIcon("sun"), holidayWords("holidayOnTitle", t("holidayBack", { date: holidayDateText(holiday.until, state.lang) }), true)); // Sun, "Du är ledig", "Tillbaka den 27 december", "På nu".
+    box.append(status); // Show it.
+  } else if (!state.holidayForm) { // She's working and the date box is closed.
+    const choice = button("mode-option holiday-open", undefined, openHolidayForm, "sun"); // One big option with a sun.
+    choice.append(holidayWords("holidayOff", t("holidayOffSub"), false)); // "Jag är ledig" and what it does.
+    box.append(el("div", "mode-switch")); // Same spacing as the draft/send switch…
+    box.lastChild.append(choice); // …with the option inside.
+  } // End of the switch.
+  const saved = el("p", state.holidaySaved ? "good" : "visually-hidden", state.holidaySaved); // A green "it's saved" line right under the switch.
+  saved.setAttribute("role", "status"); // Screen readers announce it when it appears.
+  saved.id = "holiday-saved"; // So the page can find it.
+  saved.tabIndex = -1; // Can receive focus after the date box closes, so keyboard users aren't left nowhere.
+  if (state.holidaySaved) saved.prepend(lineIcon("check")); // A tick before the words.
+  box.append(saved); // Show it (empty and invisible until there is something to say).
+  if (state.holidayForm) box.append(holidayForm(Boolean(holiday))); // The "Vilken dag är du tillbaka?" box.
+  else if (holiday) { // Away and the box is closed: show what customers get, and the two buttons.
+    if (state.fixed) { // The texts are loaded, so the away reply can be shown.
+      box.append(el("p", "hint", t("holidayPreview"))); // "Så här svarar boten alla som mejlar:".
+      const thread = el("div", "thread holiday-preview"); // The bot's side.
+      thread.append(richText(holidayReply(state.lang, holiday.until), "bubble bubble-bot")); // The away reply exactly as sent, links as names.
+      box.append(thread); // Show it.
+    } // End of the preview.
+    box.append(el("p", "note", t("holidaySafe"))); // Everything is flagged, complaints stay drafts.
+    box.append(button("btn btn-primary", t("holidayEnd"), endHoliday, "check")); // "Jag är tillbaka nu".
+    box.append(button("btn holiday-open", t("holidayChangeDate"), openHolidayForm, "calendar")); // "Ändra dagen".
+  } // End of the away part.
+  app.append(box); // Show the holiday part.
+} // End of renderHoliday.
+
+function holidayForm(isAway) { // The box for picking the return day: which day is she back?
+  const form = el("div", "holiday-form"); // Calm stone edge.
+  form.tabIndex = -1; // Can receive focus when it opens on a phone, without being a stop when tabbing.
+  form.setAttribute("role", "group"); // One group…
+  form.setAttribute("aria-labelledby", "holiday-date-label"); // …called "Vilken dag är du tillbaka?", read out when it gets focus.
+  const label = el("label", null, t("holidayDateLabel")); // "Vilken dag är du tillbaka?".
+  label.htmlFor = "holiday-date"; // Linked to the date box.
+  label.id = "holiday-date-label"; // So the box around it can be named by it.
+  form.append(label); // Show it.
+  const input = el("input"); // The date box; phones open their own calendar.
+  Object.assign(input, { type: "date", id: "holiday-date", name: "tillbaka", autocomplete: "off", value: state.holidayDate, min: todayIso(1), max: todayIso(HOLIDAY_MAX_DAYS) }); // Tomorrow at the earliest, a year ahead at most; no autofill suggestions.
+  input.setAttribute("aria-describedby", "holiday-date-hint" + (state.holidayError ? " holiday-date-error" : "")); // Screen readers read the hint, and the problem if there is one.
+  if (state.holidayError) input.setAttribute("aria-invalid", "true"); // Marked as needing a fix.
+  const remember = () => { state.holidayDate = input.value; }; // Keep the picked day in memory.
+  input.addEventListener("input", remember); // As she picks…
+  input.addEventListener("change", remember); // …and when the calendar closes.
+  input.addEventListener("keydown", (event) => { if (event.key === "Enter") { event.preventDefault(); remember(); submitHoliday(); } }); // Enter saves.
+  if (state.holidayError) { const problem = problemBox(state.holidayError, "error"); problem.id = "holiday-date-error"; form.append(problem); } // What's wrong with the day, above the box.
+  form.append(input); // Show the date box.
+  const hint = el("p", "hint", t("holidayDateHint")); // What happens on that day, and what an empty box means.
+  hint.id = "holiday-date-hint"; // So the box can point to it.
+  form.append(hint); // Show it.
+  form.append(button("btn btn-primary", t(isAway ? "holidaySaveDate" : "holidayTurnOn"), submitHoliday, "sun")); // "Slå på ledigt", or "Spara dagen" when changing.
+  form.append(button("btn", t("cancel"), closeHolidayForm)); // "Avbryt": nothing changes.
+  return form; // Hand it back.
+} // End of holidayForm.
+
+function openHolidayForm() { // She tapped "Jag är ledig" or "Ändra dagen": open the date box.
+  Object.assign(state, { holidayForm: true, holidayDate: currentHoliday()?.until || "", holidayError: "", holidaySaved: "" }); // Start from the current day, if any.
+  render(); // Show the box.
+  const form = document.querySelector(".holiday-form"); // The box with the date in it.
+  if (!form) return; // Not drawn (shouldn't happen).
+  const target = FINE_POINTER.matches ? $("holiday-date") : form; // With a mouse: straight into the date. On a phone: the box itself, so no calendar or keyboard pops up uninvited.
+  target.focus({ preventScroll: true }); // Screen readers and keyboards land here.
+  form.scrollIntoView({ block: "center", behavior: REDUCED_MOTION.matches ? "auto" : "smooth" }); // Bring it into view.
+} // End of openHolidayForm.
+
+function closeHolidayForm() { // "Avbryt": close the date box without saving.
+  Object.assign(state, { holidayForm: false, holidayError: "" }); // Closed, no problem showing.
+  render(); // Redraw.
+  document.querySelector(".holiday-open")?.focus({ preventScroll: true }); // Back on the button that opened it.
+} // End of closeHolidayForm.
+
+function submitHoliday() { // Checks the picked day and turns holiday on (or saves the new day): is the day sensible?
+  const until = state.holidayDate.trim(); // The day, or empty for "snart".
+  let problem = ""; // Nothing wrong yet.
+  if (until && !validDate(until)) problem = t("holidayBadDate"); // Not a real date.
+  else if (until && until <= todayIso()) problem = t("holidayPast"); // Today or earlier: the bot would answer as usual at once.
+  else if (until && until > todayIso(HOLIDAY_MAX_DAYS)) problem = t("holidayFar"); // More than a year ahead: probably the wrong year.
+  if (problem) { state.holidayError = problem; state.focusError = true; render(); return; } // Explain, keep the box open.
+  const changing = Boolean(currentHoliday()); // Already away, only the day changes?
+  saveHoliday({ on: true, until }, changing ? "holidaySavedDate" : "holidaySavedOn", t("commitHolidayOn", { date: holidayDateText(until || null, "sv") })); // Save it, with a Swedish note like "Ledig, tillbaka den 27 december".
+} // End of submitHoliday.
+
+function endHoliday() { // "Jag är tillbaka nu": switch holiday off at once; that's always safe, so no question.
+  saveHoliday({ on: false, until: "" }, "holidaySavedOff", t("commitHolidayOff")); // Save it.
+} // End of endHoliday.
+
+function saveHoliday(holiday, savedKey, message) { // Saves the holiday part of settings.json, keeping everything else: how does it reach the bot?
+  const next = { mode: "draft", ...state.settings, holiday }; // The settings with the new holiday; a brand-new file also gets the safe draft mode.
+  runBusy(async () => { // Save with buttons paused.
+    const saved = await saveJson(CONFIG.settingsPath, next, state.settingsSha, message); // Upload with a note saying what changed.
+    if (saved.result === "ok") { // Saved.
+      Object.assign(state, { settings: next, settingsSha: saved.sha, settingsStatus: "ok", holidayForm: false, holidayError: "", holidayDate: "", holidaySaved: t(savedKey), testResult: null }); // The switch moves; an old test answer would now be wrong, so it goes.
+      render(); // Redraw.
+      $("holiday-saved")?.focus({ preventScroll: true }); // Focus the green line, so nobody is left on a button that disappeared.
+    } else if (saved.result === "badToken") logout(t("badToken")); // Key expired: back to login.
+    else showProblem(t(saved.result === "conflict" ? "holidayConflict" : saved.result)); // Other problem: explain; nothing changed.
+  }); // End of the save.
+} // End of saveHoliday.
+
+function renderList(app) { // Draws the start page: the holiday switch, the draft/send switch, the test conversation, then the list of questions: what does she see first?
+  renderHoliday(app); // "Jag är ledig" comes first.
+  renderModeSwitch(app); // Then how the bot replies.
   const test = el("section", "block"); // The test box, with a hairline above it.
   section(test, t("testTitle"), t("testHelp")); // Heading with "?".
   textField(test, { id: "test-input", name: "testmejl", label: t("testLabel"), value: state.testText, onInput: (value) => { state.testText = value; }, multiline: true, placeholder: t("testPlaceholder"), className: "compose" }); // The pretend email, shaped like a customer's message.
@@ -909,7 +1130,8 @@ function renderTestResult(result) { // Draws the test as a short conversation: h
       result.topics.forEach((topic) => { const chip = el("span", "chip", topic.title); chip.prepend(lineIcon(iconName(topic.icon))); tags.append(chip); }); // One bubble each.
       box.append(tags); // Show them.
       box.append(el("p", "note", t(currentMode() === "send" ? "testAnswerSend" : "testAnswerDraft"))); // Where this reply goes in the current mode.
-    } else box.append(el("p", "note", t("testHandoff"))); // Hand-off: explain under the reply.
+    } else if (result.kind === "holiday") box.append(el("p", "note", t(result.handoff ? "testHolidayHandoff" : currentMode() === "send" ? "testHolidaySend" : "testHolidayDraft"))); // Holiday: the away reply, and where it goes.
+    else box.append(el("p", "note", t("testHandoff"))); // Hand-off: explain under the reply.
   } // End of the answer.
   box.append(el("p", "hint", t("testNothingSent"))); // Reassurance.
   return box; // Hand back the result.
@@ -1167,7 +1389,7 @@ function deleteTopic(topic) { // Deletes a question after she confirmed: how doe
 
 function logout(message) { // Forgets the key on this phone and shows login: how does she log out, or get sent back?
   localStorage.removeItem(TOKEN_KEY); // Delete the saved key.
-  Object.assign(state, { token: "", data: null, sha: "", fixed: null, settings: null, settingsSha: "", settingsStatus: "", confirmSend: false, draft: null, view: { name: "list" }, testResult: null, notice: null }); // Forget everything loaded.
+  Object.assign(state, { token: "", data: null, sha: "", fixed: null, settings: null, settingsSha: "", settingsStatus: "", confirmSend: false, holidayForm: false, holidayError: "", holidaySaved: "", draft: null, view: { name: "list" }, testResult: null, notice: null }); // Forget everything loaded.
   renderLogin(message); // Show login, with the reason if there is one.
   if (message) focusLogin(); // Point at the reason, so she notices why she's here.
 } // End of logout.
