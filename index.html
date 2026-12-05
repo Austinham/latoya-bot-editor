@@ -3,7 +3,7 @@
 <head><!-- Settings about the page, not shown on screen: how should the browser treat it? -->
   <meta charset="utf-8"><!-- Read the text as UTF-8 so å, ä and ö show correctly: will Swedish letters look right? -->
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover"><!-- Fit the phone's screen, including rounded corners; zooming stays allowed: can she pinch to enlarge if she needs to? -->
-  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; connect-src https://api.github.com; img-src 'self'; base-uri 'none'; form-action 'none'"><!-- Only our own files may load, and the page may only talk to GitHub: could injected code steal the key? -->
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; connect-src 'self'; img-src 'self'; base-uri 'none'; form-action 'none'"><!-- Only our own files may load, and the page may only talk to the laptop it came from: could injected code send anything elsewhere? -->
   <meta name="referrer" content="no-referrer"><!-- Don't tell other sites where a tapped link came from: does opening a link leak this page's address? -->
   <meta name="robots" content="noindex, nofollow"><!-- Ask search engines not to list this page: will strangers find it on Google? -->
   <meta name="color-scheme" content="light"><!-- This page is light only, so phones in dark mode don't recolour boxes oddly: will the boxes look as designed? -->
@@ -11,8 +11,8 @@
   <title>Latoyas mejlbot</title><!-- Name in the browser tab and under the home-screen icon: what is this page called? -->
   <link rel="preload" href="fonts/atkinson-hyperlegible-next-latin.woff2" as="font" type="font/woff2" crossorigin><!-- Start loading the easy-to-read font straight away: does the text appear in the right font without a jump? -->
   <link rel="preload" href="fonts/cormorant-garamond-500-latin.woff2" as="font" type="font/woff2" crossorigin><!-- Same for the serif used in the salon's name at the top. -->
-  <link rel="stylesheet" href="style.css?v=2026-12-05h"><!-- Load the look of the page; the ?v= date changes with each update so browsers fetch the new file instead of an old saved copy: how should it be styled? -->
-  <script src="app.js?v=2026-12-05h" defer></script><!-- Load the page's logic after the page is built; same ?v= date so it always matches the look: what makes the buttons work? -->
+  <link rel="stylesheet" href="style.css?v=2026-12-05i"><!-- Load the look of the page; the ?v= date changes with each update so browsers fetch the new file instead of an old saved copy: how should it be styled? -->
+  <script src="app.js?v=2026-12-05i" defer></script><!-- Load the page's logic after the page is built; same ?v= date so it always matches the look: what makes the buttons work? -->
 </head><!-- End of the settings. -->
 <body><!-- Everything shown on screen: what does she see? -->
   <a class="skip-link" href="#app" data-text="skip">Hoppa till innehållet</a><!-- Hidden until a keyboard user tabs to it, then jumps past the header: can keyboard users get straight to the content? -->
@@ -30,7 +30,7 @@
 
   <footer class="bottom" id="footer" hidden><!-- Small links at the very bottom, out of the way: where are the rarely used buttons? -->
     <button type="button" id="lang-button" class="text-button">In English</button><!-- Switch the page between Swedish and English: which language does she prefer? -->
-    <button type="button" id="logout-button" class="text-button" data-text="logout">Logga ut</button><!-- Forget the key on this phone: how does she log out? -->
+    <button type="button" id="logout-button" class="text-button" data-text="logout">Logga ut</button><!-- Log this phone out; she types her PIN next time: how does she log out? -->
   </footer><!-- End of the bottom links. -->
 </body><!-- End of what's shown on screen. -->
 </html><!-- End of the page. -->

@@ -1,9 +1,8 @@
-// Reply editor for Latoya's mail bot: shows each kind of question as a short conversation, lets her test the bot, and saves her changes to answers.json in the private GitHub repo. What does this file do?
+// Reply editor for Latoya's mail bot: shows each kind of question as a short conversation, lets her test the bot, and saves her changes to answers.json and settings.json on her laptop, through the small server there (editor_server.py), behind her PIN. It never talks to anything but that laptop. What does this file do?
 "use strict"; // Makes the browser stricter about mistakes in this code: will typos show up as errors instead of silently misbehaving?
 
-const CONFIG = { owner: "Austinham", repo: "latoya-mail-bot", branch: "main", answersPath: "answers.json", fixedPath: "fixed.json", settingsPath: "settings.json", servicesPath: "services.json" }; // Which repo, branch and files hold the bot's texts, her switches and the Bokadirekt service links: where is everything stored?
-const API = "https://api.github.com"; // GitHub's address for programs: where do we send our requests?
-const TOKEN_KEY = "latoyaEditor.token"; // Name under which the key is remembered on this phone: where is the key kept?
+const CONFIG = { answersPath: "answers.json", fixedPath: "fixed.json", settingsPath: "settings.json", servicesPath: "services.json" }; // The files on the laptop that hold the bot's texts and settings: which files does the editor read and write?
+const API = "/api"; // The laptop's own address for the editor's data, on the same server as this page: where do we send our requests?
 const LANG_KEY = "latoyaEditor.lang"; // Name under which the chosen page language is remembered: which language did she pick last time?
 const MIN_KEYWORD_LENGTH = 3; // Shortest allowed trigger word; shorter ones match far too many emails: how short is too short?
 const STEP_COUNT = 4; // Editing has four steps: name, words, Swedish reply, English reply: how many steps are there?
@@ -75,19 +74,29 @@ const TEXT = { // Every word the page shows, in everyday Swedish and English, wi
     logout: "Logga ut", // Log-out link.
     otherLang: "In English", // Language link shows the other language.
     welcome: "Välkommen!", // Login heading.
-    loginHelp: "Klistra in nyckeln du fick av Austin. Du behöver bara göra det en gång på den här telefonen.", // Login explanation.
-    keyLabel: "Din nyckel", // Label above the key box.
-    keyPlaceholder: "Klistra in nyckeln här…", // Example text in the key box.
+    loginHelp: "Skriv PIN-koden du valde när boten installerades på datorn. Telefonen kommer ihåg dig i ett halvår.", // Login explanation.
+    keyLabel: "Din PIN-kod", // Label above the key box.
+    wrongPin: "PIN-koden stämmer inte. Försök igen.", // Wrong PIN.
+    pinLocked: "För många fel försök. Vänta {minutes} minuter och försök igen.", // Locked after wrong PINs.
+    statusOk: "Boten kollade din e-post senast {when}.", // Last run worked.
+    statusNever: "Boten har inte kollat din e-post än. Det sker inom en halvtimme.", // No run yet.
+    statusLogin: "Boten kom inte in i din e-post senast ({when}). Har du bytt lösenord? Dubbelklicka på ”Byt e-postlösenord” på datorn.", // Login failed.
+    statusNetwork: "Boten nådde inte din e-post senast ({when}). Kolla att datorn har internet.", // No internet.
+    statusNoPassword: "Boten har inget lösenord till din e-post. Dubbelklicka på ”Byt e-postlösenord” på datorn.", // No password saved.
+    statusOther: "Något gick fel senast boten körde ({when}). Ring Austin om det inte har ordnat sig i morgon.", // Other problem.
+    statusAlerted: "Austin har fått ett mejl om det.", // Alert sent.
+    today: "i dag", // Today.
+    yesterday: "i går", // Yesterday.
     loginButton: "Logga in", // Login button.
-    enterKey: "Rutan är tom. Klistra in nyckeln du fick av Austin och tryck på Logga in.", // Empty key box.
-    badToken: "Din nyckel har gått ut eller fungerar inte längre. Be Austin om en ny nyckel och klistra in den här nedanför. Inget av det du sparat tidigare har försvunnit.", // Expired, deleted or wrongly pasted key.
-    noAccess: "Nyckeln kommer inte åt svaren. Be Austin titta på den.", // Key can't see the files.
-    noWrite: "Nyckeln får titta men inte spara. Be Austin ändra den så att den får spara.", // Read-only key.
+    enterKey: "Rutan är tom. Skriv din PIN-kod och tryck på Logga in.", // Empty key box.
+    badToken: "Du har blivit utloggad. Skriv din PIN-kod igen. Inget av det du sparat har försvunnit.", // Expired, deleted or wrongly pasted key.
+    noAccess: "Datorn kunde inte läsa svaren. Starta om datorn, och ring Austin om det inte hjälper.", // Key can't see the files.
+    noWrite: "Datorn tillät inte att det sparades. Ladda om sidan och försök igen.", // Read-only key.
     conflict: "Svaren ändrades på ett annat ställe samtidigt. Kopiera din text, ladda om sidan och försök igen.", // Someone else saved first.
     loadFailed: "Det gick inte att hämta svaren just nu. Kolla internet och tryck på Försök igen.", // Loading failed.
     tryAgain: "Försök igen", // Retry button.
     saveFailed: "Det gick inte att spara. Vänta en liten stund och tryck på Spara igen.", // Saving failed.
-    offline: "Ingen internetkontakt just nu. Kolla wifi eller mobildata och försök igen.", // No internet.
+    offline: "Telefonen når inte datorn just nu. Kolla att telefonen är på samma wifi som datorn och att datorn är igång.", // No internet.
     testTitle: "Testa boten", // Test heading.
     testHelp: "Skriv ett påhittat kundmejl och se exakt vad boten skulle svara. Inget skickas och inget sparas.", // Test "?" explanation.
     testLabel: "Skriv som en kund:", // Label above the test box.
@@ -256,19 +265,29 @@ const TEXT = { // Every word the page shows, in everyday Swedish and English, wi
     logout: "Log out", // Log-out link.
     otherLang: "På svenska", // Language link shows the other language.
     welcome: "Welcome!", // Login heading.
-    loginHelp: "Paste the key you got from Austin. You only need to do this once on this phone.", // Login explanation.
-    keyLabel: "Your key", // Label above the key box.
-    keyPlaceholder: "Paste the key here…", // Example text in the key box.
+    loginHelp: "Type the PIN you chose when the bot was installed on the laptop. This phone remembers you for six months.", // Login explanation.
+    keyLabel: "Your PIN", // Label above the key box.
+    wrongPin: "That PIN isn't right. Try again.", // Wrong PIN.
+    pinLocked: "Too many wrong tries. Wait {minutes} minutes and try again.", // Locked after wrong PINs.
+    statusOk: "The bot last checked your email {when}.", // Last run worked.
+    statusNever: "The bot hasn't checked your email yet. It will within half an hour.", // No run yet.
+    statusLogin: "The bot couldn't get into your email last time ({when}). Did you change your password? Double-click “Byt e-postlösenord” on the laptop.", // Login failed.
+    statusNetwork: "The bot couldn't reach your email last time ({when}). Check that the laptop has internet.", // No internet.
+    statusNoPassword: "The bot has no password for your email. Double-click “Byt e-postlösenord” on the laptop.", // No password saved.
+    statusOther: "Something went wrong the last time the bot ran ({when}). Call Austin if it isn't sorted by tomorrow.", // Other problem.
+    statusAlerted: "Austin has been emailed about it.", // Alert sent.
+    today: "today", // Today.
+    yesterday: "yesterday", // Yesterday.
     loginButton: "Log in", // Login button.
-    enterKey: "The box is empty. Paste the key you got from Austin and tap Log in.", // Empty key box.
-    badToken: "Your key has expired or no longer works. Ask Austin for a new key and paste it below. Nothing you saved before has been lost.", // Expired, deleted or wrongly pasted key.
-    noAccess: "The key can't reach the replies. Ask Austin to look at it.", // Key can't see the files.
-    noWrite: "The key can look but not save. Ask Austin to change it so it can save.", // Read-only key.
+    enterKey: "The box is empty. Type your PIN and tap Log in.", // Empty key box.
+    badToken: "You have been logged out. Type your PIN again. Nothing you saved has been lost.", // Expired, deleted or wrongly pasted key.
+    noAccess: "The laptop couldn't read the replies. Restart the laptop, and call Austin if that doesn't help.", // Key can't see the files.
+    noWrite: "The laptop didn't allow saving. Reload the page and try again.", // Read-only key.
     conflict: "The replies were changed somewhere else at the same time. Copy your text, reload the page and try again.", // Someone else saved first.
     loadFailed: "Couldn't load the replies right now. Check the internet and tap Try again.", // Loading failed.
     tryAgain: "Try again", // Retry button.
     saveFailed: "Couldn't save. Wait a moment and tap Save again.", // Saving failed.
-    offline: "No internet right now. Check wifi or mobile data and try again.", // No internet.
+    offline: "The phone can't reach the laptop right now. Check that the phone is on the same Wi-Fi as the laptop and that the laptop is on.", // No internet.
     testTitle: "Test the bot", // Test heading.
     testHelp: "Write a pretend customer email and see exactly what the bot would reply. Nothing is sent or saved.", // Test "?" explanation.
     testLabel: "Write like a customer:", // Label above the test box.
@@ -433,14 +452,14 @@ const TEXT = { // Every word the page shows, in everyday Swedish and English, wi
 }; // End of the texts.
 
 const state = { // Everything the page remembers while it's open: what's the current situation?
-  token: localStorage.getItem(TOKEN_KEY) || "", // The key saved on this phone, if any: is she already logged in?
+  status: null, // How the bot's last run on the laptop went, e.g. {time, ok, kind}: is the bot working?
   lang: localStorage.getItem(LANG_KEY) === "en" ? "en" : "sv", // Page language, Swedish unless she chose English: which language should the page use?
   data: null, // The whole answers.json once loaded: what are the current answers?
-  sha: "", // GitHub's fingerprint of the answers file we loaded; saving needs it so we never overwrite a newer change: which version did we start from?
+  sha: "", // The laptop's fingerprint of the answers file we loaded; saving needs it so we never overwrite a newer change: which version did we start from?
   fixed: null, // The fixed texts from fixed.json, for the test box: what are the greeting, signature and safety words?
   serviceRules: [], // The service rules from services.json (read only), for the test box: which treatments get their own booking link?
   settings: null, // The contents of settings.json, e.g. {"mode": "draft"}: which mode is the bot in?
-  settingsSha: "", // GitHub's fingerprint of settings.json, so a mode change never overwrites a newer one; empty if the file doesn't exist yet.
+  settingsSha: "", // The laptop's fingerprint of settings.json, so a mode change never overwrites a newer one; empty if the file doesn't exist yet.
   settingsStatus: "", // "ok" (read), "missing" (no file yet) or "error" (couldn't read): do we know the mode?
   confirmSend: false, // True while the "Send replies yourself?" question is showing: is she about to turn on sending?
   powerSaved: "", // The green line under the on/off switch right after a change: did it get saved?
@@ -466,7 +485,7 @@ const state = { // Everything the page remembers while it's open: what's the cur
   testText: "", // What she typed in the test box: what pretend email is she testing?
   testResult: null, // What the bot would do with it: what did the test show?
   testTyping: false, // True while the "bot is writing" dots show: is the answer about to appear?
-  busy: false, // True while talking to GitHub: should buttons wait?
+  busy: false, // True while talking to the laptop: should buttons wait?
 }; // End of the remembered state.
 
 const $ = (id) => document.getElementById(id); // Short helper to find an element by its id: where is that part of the page?
@@ -556,40 +575,41 @@ function showToast(message) { // Shows the big green "Sparat!" pop-up with a tic
   showToast.timer = setTimeout(() => { toast.hidden = true; }, 3500); // Hide it after 3.5 seconds.
 } // End of showToast.
 
-// ---------- Talking to GitHub (unchanged) ----------
+// ---------- Talking to the laptop ----------
 
-function utf8ToBase64(text) { // GitHub wants file contents in base64; this keeps å, ä, ö intact: how do we pack the text?
+function utf8ToBase64(text) { // The laptop wants file contents in base64, like GitHub did; this keeps å, ä, ö intact: how do we pack the text?
   const bytes = new TextEncoder().encode(text); // Text to UTF-8 bytes.
   let binary = ""; // One character per byte.
   bytes.forEach((byte) => { binary += String.fromCharCode(byte); }); // Add each byte.
   return btoa(binary); // To base64.
 } // End of utf8ToBase64.
 
-function base64ToUtf8(base64) { // Unpacks GitHub's base64 into readable text: what does the file say?
-  const binary = atob(base64.replace(/\s/g, "")); // Drop GitHub's line breaks, decode to bytes-as-characters.
+function base64ToUtf8(base64) { // Unpacks the laptop's base64 into readable text: what does the file say?
+  const binary = atob(base64.replace(/\s/g, "")); // Drop any line breaks, decode to bytes-as-characters.
   return new TextDecoder("utf-8").decode(Uint8Array.from(binary, (char) => char.charCodeAt(0))); // Bytes to UTF-8 text.
 } // End of base64ToUtf8.
 
-function github(path, options = {}) { // Sends one request to GitHub with the key: how do we talk to GitHub?
-  const headers = { Accept: "application/vnd.github+json", Authorization: "Bearer " + state.token, "X-GitHub-Api-Version": "2022-11-28" }; // Normal format, the key, a fixed API version.
+function api(path, options = {}) { // Sends one request to the laptop; the login cookie goes along by itself: how do we talk to the laptop?
+  const headers = { Accept: "application/json", "X-Latoya-Editor": "1" }; // JSON answers, and a marker the laptop requires, so other web pages can't save anything.
   if (options.body) headers["Content-Type"] = "application/json"; // When sending data, say it's JSON.
-  return fetch(API + path, { ...options, headers, cache: "no-store" }); // Send it, never using an old cached copy.
-} // End of github.
+  return fetch(API + path, { ...options, headers, credentials: "same-origin", cache: "no-store" }); // Send it, never using an old cached copy.
+} // End of api.
 
-const fileUrl = (path) => `/repos/${CONFIG.owner}/${CONFIG.repo}/contents/${path}`; // The API address of a file in the repo: which file?
+const fileUrl = (path) => `/files/${path}`; // The address of a file on the laptop: which file?
 
 async function readFile(path) { // Downloads one JSON file from the repo: what's in it?
-  const response = await github(fileUrl(path) + "?ref=" + encodeURIComponent(CONFIG.branch)); // Ask for it on the main branch.
+  const response = await api(fileUrl(path)); // Ask for it.
   if (!response.ok) return { status: response.status }; // Problem: hand back the code.
-  const file = await response.json(); // GitHub's answer, with the file inside.
+  const file = await response.json(); // The laptop's answer, with the file inside.
   return { status: 200, data: JSON.parse(base64ToUtf8(file.content)), sha: file.sha }; // The file's data and version.
 } // End of readFile.
 
-async function loadAll() { // Loads the answers (needed) and the fixed texts (only for testing): is everything ready?
-  const [answers, fixed, settings, services] = await Promise.all([readFile(CONFIG.answersPath), readFile(CONFIG.fixedPath).catch(() => ({ status: 0 })), readFile(CONFIG.settingsPath).catch(() => ({ status: 0 })), readFile(CONFIG.servicesPath).catch(() => ({ status: 0 }))]); // Fetch all four at once; only the answers are required.
-  if (answers.status === 401) { logout(t("badToken")); return false; } // Key expired or wrong: back to login with a clear message.
+async function loadAll(quiet) { // Loads the answers (needed) and the fixed texts (only for testing): is everything ready?
+  const [answers, fixed, settings, services, status] = await Promise.all([readFile(CONFIG.answersPath), readFile(CONFIG.fixedPath).catch(() => ({ status: 0 })), readFile(CONFIG.settingsPath).catch(() => ({ status: 0 })), readFile(CONFIG.servicesPath).catch(() => ({ status: 0 })), readStatus()]); // Fetch all four at once; only the answers are required.
+  if (answers.status === 401) { logout(quiet ? undefined : t("badToken")); return false; } // Key expired or wrong: back to login with a clear message.
   if (answers.status === 403 || answers.status === 404) { logout(t("noAccess")); return false; } // Key can't see the file.
   if (answers.status !== 200) { renderLoadError(); return false; } // Anything else: offer to try again.
+  state.status = status; // How the bot's last run went, or null.
   state.data = answers.data; // Keep the answers.
   if (!Array.isArray(state.data.topics)) state.data.topics = []; // Make sure there's a list.
   state.sha = answers.sha; // Remember the version.
@@ -601,11 +621,16 @@ async function loadAll() { // Loads the answers (needed) and the fixed texts (on
   return true; // Ready.
 } // End of loadAll.
 
+async function readStatus() { // How the bot's last run on the laptop went, or null: is it working?
+  try { const response = await api("/status"); return response.ok ? await response.json() : null; } // The status, if the laptop has one.
+  catch { return null; } // Not reachable: show nothing.
+} // End of readStatus.
+
 async function saveJson(path, data, sha, message) { // Uploads one JSON file as a new version: how does any change reach the bot?
   const content = JSON.stringify(data, null, 2) + "\n"; // Tidy JSON, always valid since the browser builds it.
-  const payload = { message, content: utf8ToBase64(content), branch: CONFIG.branch }; // A note, the file and the branch.
+  const payload = { message, content: utf8ToBase64(content) }; // A note for the change history, and the file.
   if (sha) payload.sha = sha; // The version we started from, so a newer change is never overwritten; left out only when creating a new file.
-  const response = await github(fileUrl(path), { method: "PUT", body: JSON.stringify(payload) }); // Send it.
+  const response = await api(fileUrl(path), { method: "PUT", body: JSON.stringify(payload) }); // Send it.
   if (response.ok) return { result: "ok", sha: (await response.json()).content.sha }; // Saved: hand back the new version.
   if (response.status === 409 || (response.status === 422 && !sha)) return { result: "conflict" }; // Someone saved first (or created the file meanwhile): never overwrite it.
   if (response.status === 401) return { result: "badToken" }; // Key stopped working.
@@ -619,7 +644,7 @@ async function saveAnswers(message) { // Uploads the changed answers.json: how d
   return saved.result; // "ok" or what went wrong.
 } // End of saveAnswers.
 
-async function runBusy(task) { // Runs a GitHub job with buttons paused, catching lost internet: how do we stop double taps?
+async function runBusy(task) { // Runs a job on the laptop with buttons paused, catching lost internet: how do we stop double taps?
   if (state.busy) return; // Already working: ignore extra taps.
   state.busy = true; // Mark as busy.
   document.querySelectorAll("button").forEach((node) => { node.disabled = true; }); // Grey out every button.
@@ -1019,10 +1044,13 @@ function renderLogin(message) { // Draws the login screen: how does she get in?
   if (message) app.append(problemBox(message, "error")); // Why she's here, if there's a reason.
   const panel = el("section", "panel"); // A box for the form.
   panel.append(el("h2", null, t("welcome")), el("p", null, t("loginHelp"))); // Heading and explanation.
-  const input = textField(panel, { id: "token-input", name: "nyckel", label: t("keyLabel"), value: "", onInput: () => {}, placeholder: t("keyPlaceholder") }); // The key box.
+  const input = textField(panel, { id: "pin-input", name: "pin", label: t("keyLabel"), value: "", onInput: () => {} }); // The PIN box.
   input.type = "password"; // Hidden like a password.
-  input.spellcheck = false; // No spelling marks on a key.
-  input.setAttribute("autocapitalize", "off"); // No capital first letter on phones.
+  input.inputMode = "numeric"; // The phone shows the number pad.
+  input.pattern = "[0-9]*"; // Older iPhones need this too for the number pad on a hidden field.
+  input.autocomplete = "current-password"; // The phone may offer to remember it.
+  input.maxLength = 12; // At most 12 digits.
+  input.spellcheck = false; // No spelling marks.
   input.addEventListener("keydown", (event) => { if (event.key === "Enter") runBusy(login); }); // Enter also logs in.
   panel.append(button("btn btn-primary", t("loginButton"), () => runBusy(login))); // Login button.
   app.append(panel); // Show it.
@@ -1133,8 +1161,32 @@ function renderPower(app) { // Draws the "Boten är på / av" switch at the very
   if (state.powerSaved) saved.prepend(lineIcon("check")); // A tick before the words.
   box.append(saved); // Show it (empty and invisible until there is something to say).
   if (!on) box.append(el("p", "note", t("powerOffNote"))); // While off: the settings below wait.
+  else box.append(statusLine()); // While on: how the last run went.
   app.append(box); // Show the part.
 } // End of renderPower.
+
+function whenText(iso) { // Writes a run's time in plain words, e.g. "i dag 14:30" or "3 december 14:30": when was that?
+  const then = new Date(iso); // The time.
+  const time = then.toLocaleTimeString(state.lang === "sv" ? "sv-SE" : "en-GB", { hour: "2-digit", minute: "2-digit" }); // "14:30".
+  const day = (date) => isoDate(date); // A date as "2026-12-05".
+  const today = new Date(); // Now.
+  const yesterday = new Date(today.getTime() - 86400000); // A day ago.
+  if (day(then) === day(today)) return t("today") + " " + time; // Today.
+  if (day(then) === day(yesterday)) return t("yesterday") + " " + time; // Yesterday.
+  return then.toLocaleDateString(state.lang === "sv" ? "sv-SE" : "en-GB", { day: "numeric", month: "long" }) + " " + time; // Another day.
+} // End of whenText.
+
+function statusLine() { // One line about the bot's last run on the laptop: is it working?
+  const status = state.status; // From status.json.
+  const line = el("p", "hint", t("statusNever")); // No run yet, unless below says otherwise.
+  line.id = "bot-status"; // So tests and screen readers can find it.
+  if (!status || !status.time || Number.isNaN(new Date(status.time).getTime())) return line; // Nothing yet.
+  const when = whenText(status.time); // When.
+  if (status.ok || status.kind === "off") { line.textContent = t("statusOk", { when }); return line; } // Worked.
+  const problem = el("p", "error", t({ login: "statusLogin", network: "statusNetwork", nopassword: "statusNoPassword" }[status.kind] || "statusOther", { when }) + (status.alerted ? " " + t("statusAlerted") : "")); // What went wrong, and whether Austin knows.
+  problem.id = "bot-status"; // Same id.
+  return problem; // The red line.
+} // End of statusLine.
 
 function setPower(on) { // Saves on or off to settings.json, keeping every other setting: how does her choice reach the bot?
   if (on === botIsOn() && state.settingsStatus === "ok") return; // Already like that: nothing to do.
@@ -1373,7 +1425,7 @@ function saveUnlisted(next, savedText, message, wasTyping, removed = "") { // Sa
   const had = Object.prototype.hasOwnProperty.call(state.data, "unlisted"); // Was there a list in the file before?
   const before = state.data.unlisted; // The old list, to put back if saving fails.
   state.data.unlisted = next; // The new list.
-  let saved = false; // Becomes true only when GitHub confirms.
+  let saved = false; // Becomes true only when the laptop confirms.
   runBusy(async () => { // Save with buttons paused.
     const result = await saveAnswers(message); // Upload answers.json with a note saying what changed.
     if (result === "ok") { saved = true; Object.assign(state, { unlistedSaved: savedText, unlistedUndo: removed, unlistedError: "", unlistedInput: wasTyping ? "" : state.unlistedInput, testResult: null }); } // Saved: green line; an old test answer may now be wrong, so it goes.
@@ -1658,7 +1710,7 @@ function saveDraft() { // Checks and saves the question she's editing: how do he
   Object.assign(topic, values); // Put in the new values.
   const saveButton = document.querySelector(".btn-save"); // The Spara button.
   if (saveButton) saveButton.textContent = t("saving"); // Shows "Sparar…" while it works.
-  let saved = false; // Becomes true only when GitHub confirms: did it really get saved?
+  let saved = false; // Becomes true only when the laptop confirms: did it really get saved?
   runBusy(async () => { // Save with buttons paused.
     state.error = ""; // Clear old problems.
     const result = await saveAnswers(t(draft.isNew ? "commitNew" : "commitEdit") + values.title); // Upload with a note saying what changed.
@@ -1677,7 +1729,7 @@ function saveDraft() { // Checks and saves the question she's editing: how do he
 function deleteTopic(topic) { // Deletes a question after she confirmed: how does she remove one?
   const index = state.data.topics.indexOf(topic); // Where it is, to put it back if saving fails.
   state.data.topics.splice(index, 1); // Remove it.
-  let saved = false; // Becomes true only when GitHub confirms.
+  let saved = false; // Becomes true only when the laptop confirms.
   runBusy(async () => { // Save with buttons paused.
     const result = await saveAnswers(t("commitDelete") + (topic.title || topic.id)); // Upload with a note.
     if (result === "ok") { saved = true; leaveTo({ name: "list" }); showToast(t("deleted")); } // Gone: back to the list with "Borttaget".
@@ -1693,9 +1745,8 @@ function deleteTopic(topic) { // Deletes a question after she confirmed: how doe
 
 // ---------- Logging in and out, starting up ----------
 
-function logout(message) { // Forgets the key on this phone and shows login: how does she log out, or get sent back?
-  localStorage.removeItem(TOKEN_KEY); // Delete the saved key.
-  Object.assign(state, { token: "", data: null, sha: "", fixed: null, serviceRules: [], unlistedSaved: "", unlistedError: "", settings: null, settingsSha: "", settingsStatus: "", confirmSend: false, holidayForm: false, holidayError: "", holidaySaved: "", draft: null, view: { name: "list" }, testResult: null, notice: null }); // Forget everything loaded.
+function logout(message) { // Forgets what was loaded and shows the PIN screen: how does she log out, or get sent back?
+  Object.assign(state, { status: null, data: null, sha: "", fixed: null, serviceRules: [], unlistedSaved: "", unlistedError: "", settings: null, settingsSha: "", settingsStatus: "", confirmSend: false, holidayForm: false, holidayError: "", holidaySaved: "", draft: null, view: { name: "list" }, testResult: null, notice: null }); // Forget everything loaded.
   renderLogin(message); // Show login, with the reason if there is one.
   if (message) focusLogin(); // Point at the reason, so she notices why she's here.
 } // End of logout.
@@ -1704,15 +1755,17 @@ function focusLogin() { // Moves focus to the login message: does she notice why
   document.querySelector("#app .focus-target")?.focus({ preventScroll: true }); // Focus the message.
 } // End of focusLogin.
 
-async function login() { // Checks a pasted key by loading the answers with it: is the key good?
-  const token = $("token-input").value.trim(); // The pasted key, without stray spaces.
-  if (!token) { renderLogin(t("enterKey")); focusLogin(); return; } // Empty box: explain what to do.
-  state.token = token; // Use this key.
-  if (await loadAll()) { localStorage.setItem(TOKEN_KEY, token); trail.splice(0, trail.length, currentHash()); show(parseHash(location.hash)); } // Good key: remember it and show the screen in the address.
+async function login() { // Checks the PIN with the laptop, then loads everything: is the PIN right?
+  const pin = $("pin-input").value.trim(); // The PIN typed.
+  if (!pin) { renderLogin(t("enterKey")); focusLogin(); return; } // Empty box: explain what to do.
+  const response = await api("/login", { method: "POST", body: JSON.stringify({ pin }) }); // Ask the laptop.
+  if (response.status === 429) { const wait = (await response.json()).wait_minutes || 15; renderLogin(t("pinLocked", { minutes: wait })); focusLogin(); return; } // Too many wrong tries: say how long to wait.
+  if (!response.ok) { renderLogin(t("wrongPin")); focusLogin(); return; } // Wrong PIN.
+  if (await loadAll()) { trail.splice(0, trail.length, currentHash()); show(parseHash(location.hash)); } // Logged in: show the screen in the address.
 } // End of login.
 
-async function startUp() { // Loads everything when the page opens with a saved key: is she ready to go?
-  if (await loadAll()) { trail.splice(0, trail.length, currentHash()); show(parseHash(location.hash)); } // Loaded: show the screen in the address (usually the start page).
+async function startUp() { // Loads everything when the page opens; with no login yet, shows the PIN screen: is she ready to go?
+  if (await loadAll(true)) { trail.splice(0, trail.length, currentHash()); show(parseHash(location.hash)); } // Loaded: show the screen in the address (usually the start page).
 } // End of startUp.
 
 $("lang-button").addEventListener("click", () => { // Language link tapped.
@@ -1721,7 +1774,6 @@ $("lang-button").addEventListener("click", () => { // Language link tapped.
   if (state.data) render(); else renderLogin(); // Redraw in the new language.
 }); // End of the language link.
 
-$("logout-button").addEventListener("click", () => logout()); // Log-out link tapped.
+$("logout-button").addEventListener("click", () => runBusy(async () => { await api("/logout", { method: "POST" }); logout(); })); // Log-out link tapped: the laptop forgets this phone's login.
 
-if (state.token) runBusy(startUp); // Key already saved on this phone: go straight in.
-else logout(); // No key yet: show login.
+runBusy(startUp); // Go straight in if this phone is still logged in; otherwise the PIN screen.

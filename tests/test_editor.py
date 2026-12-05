@@ -1,18 +1,20 @@
-"""End-to-end test of the reply editor in a real browser (Playwright, Chromium) against a fake GitHub: every screen at phone size, the holiday and draft/send switches, the test box matching bot.py exactly, accessibility (axe), and screenshots.
+"""End-to-end test of the reply editor in a real browser (Playwright, Chromium) against the real laptop server (editor_server.py from the bot repo) with a throwaway data folder: PIN login and lockout, every screen at phone size, the on/off, holiday and draft/send switches, the status line, the test box matching bot.py exactly, accessibility (axe), screenshots, and a check that neither the page nor the server ever contacts anything but the laptop.
 
 Run from anywhere:  python tests/test_editor.py [path-to-latoya-mail-bot]
 Needs: pip install playwright  and  python -m playwright install chromium
 The bot repo is found next to this repo (../latoya-mail-bot) unless a path or LATOYA_BOT_DIR is given.
 Exit code 0 means everything passed; 1 means something failed (listed at the end)."""  # What does this file do, and how is it run?
 
-import base64  # Packs and unpacks file contents the way GitHub's API does: how does the fake GitHub send files?
+import collections.abc  # Lets a file on disk look like the old {"text", "sha"} dictionary: how do the checks read a file?
 import datetime  # Today's date and dates around it, for the holiday tests: what day is it?
-import functools  # Lets the little web server serve one chosen folder: which folder does it serve?
-import http.server  # A tiny local web server for the editor's files: how does the browser open the page?
+import ipaddress  # Tells local addresses from outside ones: did anything leave the computer?
 import json  # Reads and writes the JSON files the editor saves: what's in them?
 import os  # Builds paths to the files and folders: where is everything?
 import re  # Pattern matching for a few text checks: is there an emoji or a straight quote?
 import sys  # Command-line argument, imports from the bot repo, and the exit code: what did we get, and did it pass?
+import shutil  # Removes the throwaway data folder at the end.
+import socket  # Watched for outgoing connections: does anything contact the internet?
+import tempfile  # A throwaway data folder, so her real files are never touched.
 import threading  # Runs the web server in the background while the test drives the browser: how do both run at once?
 
 from playwright.sync_api import sync_playwright  # Drives a real Chromium browser: how does the test tap and read the page?
@@ -28,8 +30,29 @@ if not os.path.isfile(os.path.join(BOT_DIR, "bot.py")):  # The bot repo isn't wh
 
 with open(os.path.join(TESTS_DIR, "axe.min.js"), encoding="utf-8") as axe_file:  # The axe accessibility checker (MPL-2.0, copied unchanged).
     AXE = axe_file.read()  # Its code, injected into the page later.
-sys.path.insert(0, BOT_DIR)  # Let Python import bot.py and rules.py from the bot repo: where is the real bot?
+DATA = tempfile.mkdtemp(prefix="latoya-editor-test-")  # A throwaway data folder, like C:\LatoyaBot\data on her laptop.
+os.environ["LATOYA_DATA_DIR"] = DATA  # The bot and the server use it instead of any real data.
+shutil.copyfile(os.path.join(FIXTURES, "answers.json"), os.path.join(DATA, "answers.json"))  # Her answers (frozen copy), there before the bot loads them.
+outside = []  # Connections from this Python process to anything but this computer.
+
+
+def watch(event, args):  # Python reports every socket connection here: does anything leave the computer?
+    if event == "socket.connect":  # A connection attempt.
+        address = args[1]  # Where to.
+        host = address[0] if isinstance(address, tuple) else str(address)  # The host part.
+        try:  # A plain address?
+            local = ipaddress.ip_address(host).is_loopback  # 127.0.0.1 or ::1.
+        except ValueError:  # A name.
+            local = host == "localhost"  # Only "localhost" counts as local.
+        if not local:  # Somewhere else.
+            outside.append(str(address))  # Remember it.
+
+
+sys.addaudithook(watch)  # Start watching.
+sys.path.insert(0, BOT_DIR)  # Let Python import bot.py, rules.py and the server from the bot repo: where is the real bot?
 import bot  # noqa: E402  The real bot, so the test box can be compared with it.
+import editor_server  # noqa: E402  The real laptop server the phone talks to.
+import laptop  # noqa: E402  PIN scrambling and safe writing, as on the laptop.
 import rules  # noqa: E402  The bot's loaded texts and rules.
 
 ANSWERS_FIXTURE = os.path.join(FIXTURES, "answers.json")  # The frozen answers file.
@@ -42,50 +65,80 @@ def read_text(path):  # Reads a text file as UTF-8: what's in it?
         return file.read()  # Its text.
 
 
-START_SETTINGS = {"mode": "draft", "holiday": {"on": False, "until": ""}, "summary": {"on": True, "to": "latoya@latoya.se"}}  # The settings the fake repo starts with: drafts, working, summary on.
-files = {  # The fake repo's files: name → text and version fingerprint.
-    "answers.json": {"text": read_text(ANSWERS_FIXTURE), "sha": "v0"},  # Her answers (frozen copy).
-    "fixed.json": {"text": read_text(os.path.join(BOT_DIR, "fixed.json")), "sha": "v0"},  # The bot's real fixed texts.
-    "settings.json": {"text": json.dumps(START_SETTINGS), "sha": "v0"},  # Starting settings.
-    "services.json": {"text": read_text(os.path.join(BOT_DIR, "services.json")), "sha": "v0"},  # The bot's real service links.
-}  # End of the fake files.
-repo = {"n": 0, "commits": [], "mode": "ok"}  # Save counter, save notes, and "conflict" to pretend someone else saved first.
-N = len(json.loads(files["answers.json"]["text"])["topics"])  # How many questions the answers file has.
-
-
-def handle(route):  # The fake GitHub API: answers the page's reads and saves: what does GitHub say?
-    req = route.request  # The page's request.
-    if req.headers.get("authorization") != "Bearer good-token":  # Any key but the right one.
-        return route.fulfill(status=401, json={"message": "Bad credentials"})  # Refused, like an expired key.
-    name = req.url.split("/contents/")[1].split("?")[0]  # Which file, e.g. answers.json.
-    f = files.get(name)  # That file, if it exists.
-    if f is None and req.method == "GET":  # Reading a file that isn't there.
-        return route.fulfill(status=404, json={"message": "Not Found"})  # Not found, like GitHub.
-    if req.method == "GET":  # Reading a file.
-        b64 = base64.b64encode(f["text"].encode()).decode()  # Packed as base64.
-        return route.fulfill(status=200, json={"content": "\n".join(b64[i:i + 60] for i in range(0, len(b64), 60)), "sha": f["sha"]})  # With line breaks every 60 characters, like GitHub.
-    assert name in ("answers.json", "settings.json"), "editor tried to write " + name  # The page may only ever save these two files.
-    body = json.loads(req.post_data)  # What it wants to save.
-    if f is None:  # Creating a new file.
-        assert "sha" not in body, "sha sent when creating " + name  # A new file has no old version to name.
-        f = files[name] = {"text": "", "sha": ""}  # Make it.
-    elif repo["mode"] == "conflict" or body.get("sha") != f["sha"]:  # Someone else saved first, or the page started from an old version.
-        return route.fulfill(status=409, json={"message": "conflict"})  # Refused, like GitHub.
-    f["text"] = base64.b64decode(body["content"]).decode("utf-8")  # Store the new text.
-    repo["n"] += 1  # One more save.
-    f["sha"] = f"v{repo['n']}"  # A new version fingerprint.
-    repo["commits"].append(body["message"])  # Remember the save note.
-    return route.fulfill(status=200, json={"content": {"sha": f["sha"]}})  # Saved.
-
-
-class Quiet(http.server.SimpleHTTPRequestHandler):  # The local web server, without a log line per file: how is the page served?
-    def log_message(self, *args):  # Called for every request.
-        pass  # Say nothing.
-
-
-server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), functools.partial(Quiet, directory=EDITOR_DIR))  # Serve the editor folder on a free port on this computer only.
+START_SETTINGS = {"mode": "draft", "holiday": {"on": False, "until": ""}, "summary": {"on": True, "to": "latoya@latoya.se"}}  # The settings the data folder starts with: drafts, working, summary on.
+TEST_PIN = "246810"  # The PIN for this test; only its scrambled form goes in the throwaway config.json.
+laptop.write_json(os.path.join(DATA, "config.json"), {"email": "test@example.se", **laptop.hash_pin(TEST_PIN, iterations=1000)})  # A config like the installer writes (fewer rounds, to keep the test quick).
+laptop.write_json(os.path.join(DATA, "settings.json"), START_SETTINGS)  # Starting settings.
+server = editor_server.make_server(DATA, BOT_DIR, EDITOR_DIR, "127.0.0.1", 0)  # The real server: her data from the throwaway folder, fixed.json and services.json from the bot repo, the page from this repo; on a free port, this computer only.
 threading.Thread(target=server.serve_forever, daemon=True).start()  # Run it in the background.
-URL = f"http://127.0.0.1:{server.server_port}/index.html"  # The page's address.
+BASE = f"http://127.0.0.1:{server.server_port}"  # The server's address.
+URL = BASE + "/"  # The page's address.
+
+
+class FileView(collections.abc.Mapping):  # One file in the data folder, read fresh each time as {"text", "sha"}: what does the file say now?
+    def __init__(self, name):  # Which file.
+        self.name = name  # E.g. "settings.json".
+
+    def __getitem__(self, key):  # "text" or "sha".
+        with open(server.file_path(self.name), "rb") as file:  # Read it from disk.
+            data = file.read()  # Its bytes.
+        if key == "text":  # Its text.
+            return data.decode("utf-8")  # As text.
+        if key == "sha":  # Its version fingerprint, as the server computes it.
+            return editor_server.fingerprint(data)  # The fingerprint.
+        raise KeyError(key)  # Anything else.
+
+    def __iter__(self):  # Its two keys.
+        return iter(("text", "sha"))  # Text and version.
+
+    def __len__(self):  # Two keys.
+        return 2  # Text and version.
+
+    def __setitem__(self, key, value):  # Changing the text, as if saved somewhere else.
+        assert key == "text"  # Only the text can change; the version follows from it.
+        laptop.write_text_atomic(server.file_path(self.name), value)  # Write it.
+
+
+class Files:  # The data folder's files, used like the old dictionary: files["settings.json"]["text"].
+    def __getitem__(self, name):  # One file.
+        if not os.path.exists(server.file_path(name)):  # Not there.
+            raise KeyError(name)  # Like a missing key.
+        return FileView(name)  # Read fresh each time.
+
+    def __setitem__(self, name, value):  # Replacing a file, e.g. {"text": ..., "sha": ...}; the version follows from the text.
+        laptop.write_text_atomic(server.file_path(name), value["text"])  # Write it.
+
+    def pop(self, name):  # Removing a file.
+        os.remove(server.file_path(name))  # Delete it.
+
+
+def history():  # The change history the server keeps in history.log: what was saved, with which note?
+    try:  # It may not exist yet.
+        with open(os.path.join(DATA, "history.log"), encoding="utf-8") as file:  # Read it.
+            return [json.loads(line) for line in file if line.strip()]  # One entry per save.
+    except FileNotFoundError:  # No saves yet.
+        return []  # Nothing.
+
+
+class Repo:  # The old fake repo's counters, now read from the server: repo["n"], repo["commits"], repo["mode"].
+    def __getitem__(self, key):  # One of the three.
+        if key == "n":  # How many saves.
+            return len(history())  # One history line per save.
+        if key == "commits":  # The save notes.
+            return [entry["message"] for entry in history()]  # Oldest first.
+        if key == "mode":  # "conflict" while the server pretends someone else saved first.
+            return "conflict" if server.force_conflict else "ok"  # The test-only switch.
+        raise KeyError(key)  # Anything else.
+
+    def __setitem__(self, key, value):  # Only the mode can be set.
+        assert key == "mode"  # Nothing else.
+        server.force_conflict = value == "conflict"  # In-process only; nothing on the network can set it.
+
+
+files, repo = Files(), Repo()  # Used throughout the checks below.
+FIXED_SHA, SERVICES_SHA = files["fixed.json"]["sha"], files["services.json"]["sha"]  # The read-only files' versions at the start.
+N = len(json.loads(files["answers.json"]["text"])["topics"])  # How many questions the answers file has.
+requests_seen = []  # Every address the browser asked for.
 
 failed = []  # The checks that failed.
 
@@ -140,8 +193,8 @@ def run(viewport, mobile, reduced=False):  # Opens the page in a fresh browser: 
     page = ctx.new_page()  # A tab.
     errors = []  # Script errors seen on the page.
     page.on("pageerror", lambda e: errors.append(str(e)))  # Uncaught errors.
-    page.on("console", lambda m: m.type == "error" and "status of 40" not in m.text and errors.append(m.text))  # Console errors, except the expected 401/404/409 answers.
-    page.route("https://api.github.com/**", handle)  # Every GitHub request goes to the fake.
+    page.on("console", lambda m: m.type == "error" and "status of 4" not in m.text and errors.append(m.text))  # Console errors, except the expected 401/404/409/429 answers.
+    page.on("request", lambda r: requests_seen.append(r.url))  # Every address the page asks for.
     page.goto(URL)  # Open the page.
     return browser, page, errors  # Hand them back.
 
@@ -223,8 +276,8 @@ def compare_all(page, holiday=None):  # Runs every sample through the page and b
     return mismatch  # The count.
 
 
-def login(page):  # Logs in with the right key and waits for the start page.
-    page.fill("#token-input", "good-token")  # The key.
+def login(page):  # Logs in with the right PIN and waits for the start page.
+    page.fill("#pin-input", TEST_PIN)  # The PIN.
     btn(page, "Logga in").click()  # Log in.
     page.wait_for_selector("a.row")  # The start page.
 
@@ -233,21 +286,52 @@ SHOT = OUT_DIR  # Where screenshots go.
 
 # ---------- Phone: login ----------
 browser, page, errors = run({"width": 375, "height": 812}, True)  # An iPhone-sized phone.
-check(page.is_visible("#token-input") and not page.is_visible("#footer"), "login shown first, no bottom links")  # Login first.
+check(page.is_visible("#pin-input") and page.get_attribute("#pin-input", "inputmode") == "numeric" and page.get_attribute("#pin-input", "type") == "password" and not page.is_visible("#footer"), "PIN login shown first, number pad, hidden digits, no bottom links")  # Login first.
 axe(page, "login")  # Accessible?
 page.screenshot(path=f"{SHOT}/phone_0_login.png")  # Picture.
 fits(page, "login")  # Fits?
 btn(page, "Logga in").click()  # Log in with an empty box.
-check("Rutan är tom" in page.inner_text("#app") and page.evaluate("document.activeElement.classList.contains('error')"), "empty key: explains what to do, focus on the message")  # Explained.
-page.fill("#token-input", "wrong")  # A wrong key.
+check("Rutan är tom" in page.inner_text("#app") and page.evaluate("document.activeElement.classList.contains('error')"), "empty PIN: explains what to do, focus on the message")  # Explained.
+page.fill("#pin-input", "111111")  # A wrong PIN.
 btn(page, "Logga in").click()  # Try it.
-page.wait_for_function("() => document.querySelector('#app').innerText.includes('Be Austin om en ny nyckel')", timeout=5000)  # Wait for the message.
-check("Be Austin om en ny nyckel" in page.inner_text("#app"), "wrong key: Swedish message")  # Explained in Swedish.
-login(page)  # The right key.
+page.wait_for_function("() => document.querySelector('#app').innerText.includes('PIN-koden stämmer inte')", timeout=5000)  # Wait for the message.
+check("PIN-koden stämmer inte" in page.inner_text("#app") and page.is_visible("#pin-input"), "wrong PIN: Swedish message, still on the PIN screen")  # Explained in Swedish.
+cookie = [c for c in page.context.cookies() if c["name"] == "latoya_session"]  # No session yet.
+check(not cookie, "wrong PIN: no login cookie")  # Not logged in.
+login(page)  # The right PIN.
+cookie = [c for c in page.context.cookies() if c["name"] == "latoya_session"]  # The login cookie.
+check(len(cookie) == 1 and cookie[0]["httpOnly"] and cookie[0]["sameSite"] == "Strict" and page.evaluate("document.cookie") == "", "right PIN: login cookie the page's scripts can't read, never sent by other sites")  # Safe cookie.
+sessions_text = open(os.path.join(DATA, "sessions.json"), encoding="utf-8").read()  # What the server stored.
+check(cookie[0]["value"] not in sessions_text and TEST_PIN not in open(os.path.join(DATA, "config.json"), encoding="utf-8").read(), "the laptop stores neither the session key nor the PIN, only scrambled forms")  # Only hashes.
+check(page.locator("#bot-status").inner_text() == "Boten har inte kollat din e-post än. Det sker inom en halvtimme.", "status line: no run yet")  # No status yet.
 check(rows(page).count() == N, f"{N} question rows on start page")  # Every question listed.
 check(page.inner_text("a.row >> nth=0").replace("\n", " ").startswith("Bokning skickar bokningslänken") and page.locator("a.row >> nth=0").locator("svg.icon").count() == 2, "row: line icon, name, summary, thin arrow")  # Row layout.
 check(page.get_attribute("a.row >> nth=0", "href") == "#fraga/booking", "rows are real links with their own address")  # Real links.
 check(page.evaluate("[...document.querySelectorAll('.row-icon, .row-chevron')].every(n => n.getAttribute('aria-hidden') === 'true')"), "decorative pictures hidden from screen readers")  # Icons hidden.
+
+# ---------- Status line from the laptop ----------
+run_time = datetime.datetime.now().replace(second=0, microsecond=0)  # A run just now.
+laptop.write_json(os.path.join(DATA, "status.json"), {"time": run_time.isoformat(), "ok": True, "kind": "", "alerted": False})  # As run_bot.py writes it after a good run.
+page.reload()  # Load it.
+page.wait_for_selector("#bot-status")  # The line.
+check(page.inner_text("#bot-status") == f"Boten kollade din e-post senast i dag {run_time:%H:%M}.", "status line: last good run, in plain words")  # Plain words.
+laptop.write_json(os.path.join(DATA, "status.json"), {"time": run_time.isoformat(), "ok": False, "kind": "login", "alerted": True})  # A failed login.
+page.reload()  # Load it.
+page.wait_for_selector("#bot-status")  # The line.
+status_text = page.inner_text("#bot-status")  # Its words.
+check("kom inte in i din e-post" in status_text and "Byt e-postlösenord" in status_text and "Austin har fått ett mejl" in status_text and "error" in page.get_attribute("#bot-status", "class"), "status line: wrong password explained, what to do, and that Austin knows")  # Clear.
+axe(page, "start with failed run")  # Accessible?
+laptop.write_json(os.path.join(DATA, "status.json"), {"time": run_time.isoformat(), "ok": False, "kind": "network", "alerted": False})  # No internet.
+page.reload()  # Load it.
+page.wait_for_selector("#bot-status")  # The line.
+check("Kolla att datorn har internet" in page.inner_text("#bot-status") and "Austin" not in page.inner_text("#bot-status"), "status line: no internet explained")  # Clear.
+laptop.write_json(os.path.join(DATA, "status.json"), {"time": run_time.isoformat(), "ok": False, "kind": "nopassword", "alerted": False})  # No password saved.
+page.reload()  # Load it.
+page.wait_for_selector("#bot-status")  # The line.
+check("inget lösenord" in page.inner_text("#bot-status") and "Byt e-postlösenord" in page.inner_text("#bot-status"), "status line: missing password names the shortcut to use")  # Clear.
+os.remove(os.path.join(DATA, "status.json"))  # Back to no status for the rest.
+page.reload()  # Reload.
+page.wait_for_selector("a.row")  # Start page.
 
 # ---------- Draft/send switch ----------
 check([page.locator("main section").nth(i).locator("h2").inner_text() for i in range(3)] == ["Boten är på eller av", "Ledighet", "Hur boten svarar"], "on/off switch first, then holiday, then draft/send on the start page")  # Order.
@@ -712,17 +796,24 @@ check(page.evaluate("document.activeElement.className") == "skip-link" and page.
 btn(page, "In English").click()  # English page.
 check("Questions the bot can answer" in page.inner_text("#app"), "English page option still works")  # English.
 btn(page, "På svenska").click()  # Back to Swedish.
-page.evaluate("localStorage.setItem('latoyaEditor.token', 'expired')")  # An expired key on the phone.
-page.reload()  # Reload.
-page.wait_for_selector(".error")  # The problem message.
-check("har gått ut" in page.inner_text("#app") and page.is_visible("#token-input"), "expired key: clear Swedish message, login shown")  # Explained.
+page.context.clear_cookies()  # The login has run out (or the PIN was changed on the laptop).
+before = files["settings.json"]["text"]  # The settings now.
+page.locator(".power-option", has_text="Boten är av").click()  # Try to save something.
+page.wait_for_selector("#pin-input")  # Sent to the PIN screen.
+check("Du har blivit utloggad" in page.inner_text("#app") and files["settings.json"]["text"] == before, "logged out meanwhile: clear Swedish message, PIN screen, nothing saved")  # Explained, nothing changed.
+page.reload()  # Reload with no login.
+page.wait_for_selector("#pin-input")  # The PIN screen.
+check(page.locator("#app .error").count() == 0, "opening the page logged out: just the PIN screen, no alarming message")  # Calm.
 login(page)  # Log in again.
+sessions_before = len(json.load(open(os.path.join(DATA, "sessions.json"), encoding="utf-8")))  # Logins the laptop knows, including this one.
 btn(page, "Logga ut").click()  # Log out.
+page.wait_for_selector("#pin-input")  # The PIN screen.
+check(len(json.load(open(os.path.join(DATA, "sessions.json"), encoding="utf-8"))) == sessions_before - 1 and not [c for c in page.context.cookies() if c["name"] == "latoya_session"], "logout: the laptop forgets this phone's login and the cookie is gone")  # Forgotten on the server.
 page.reload()  # Reload.
-check(page.is_visible("#token-input"), "logout forgets the key")  # Forgotten.
+page.wait_for_selector("#pin-input")  # Still the PIN screen.
+check(page.is_visible("#pin-input"), "after logout, reloading asks for the PIN")  # Forgotten.
 check(not errors, "no script errors" + ("" if not errors else ": " + "; ".join(errors)))  # No errors.
-check("fixed.json" not in "".join(repo["commits"]), "fixed.json never written")  # Read only.
-check(files["services.json"]["sha"] == "v0", "services.json never written")  # Read only.
+check(files["fixed.json"]["sha"] == FIXED_SHA and files["services.json"]["sha"] == SERVICES_SHA and {e["file"] for e in history()} <= {"answers.json", "settings.json"}, "fixed.json and services.json never written")  # Read only.
 browser.close()  # Done with this browser.
 
 # ---------- Less motion ----------
@@ -784,7 +875,25 @@ check(json.loads(files["settings.json"]["text"]) == {"mode": "draft", "holiday":
 check(not errors, "missing settings: no errors" + ("" if not errors else ": " + "; ".join(errors)))  # No errors.
 browser.close()  # Done.
 
+# ---------- Too many wrong PINs ----------
+browser, page, errors = run({"width": 375, "height": 812}, True)  # A phone, logged out.
+page.wait_for_selector("#pin-input")  # The PIN screen.
+for attempt in range(editor_server.PER_ADDRESS_TRIES):  # Five wrong PINs.
+    page.fill("#pin-input", "99999" + str(attempt))  # A wrong one.
+    btn(page, "Logga in").click()  # Try it.
+    page.wait_for_function("() => document.querySelector('#app').innerText.includes('PIN-koden stämmer inte')", timeout=5000)  # Refused.
+    page.evaluate("document.querySelector('#app .error')?.remove()")  # Clear the message, so the next one is fresh.
+page.fill("#pin-input", TEST_PIN)  # Now even the right PIN.
+btn(page, "Logga in").click()  # Try it.
+page.wait_for_function("() => document.querySelector('#app').innerText.includes('För många fel försök')", timeout=5000)  # Locked.
+check("Vänta 15 minuter" in page.inner_text("#app") and not page.locator("a.row").count(), "five wrong PINs: locked for 15 minutes, even the right PIN waits")  # Locked.
+axe(page, "pin locked")  # Accessible?
+check(not errors, "lockout: no script errors" + ("" if not errors else ": " + "; ".join(errors)))  # No errors.
+browser.close()  # Done.
+
 # ---------- Summary ----------
+check(requests_seen and all(u.startswith(BASE + "/") for u in requests_seen), f"the page only ever talked to the laptop ({len(requests_seen)} requests, none elsewhere)" + ("" if all(u.startswith(BASE + "/") for u in requests_seen) else ": " + "; ".join(sorted({u for u in requests_seen if not u.startswith(BASE + "/")}))))  # Laptop only.
+check(not outside, "the server and the bot made no connection outside this computer" + ("" if not outside else ": " + "; ".join(outside)))  # Nothing left the computer.
 check(not emoji_found, "no emoji or symbol characters on any screen" + ("" if not emoji_found else ": " + "; ".join(emoji_found)))  # No emoji.
 check(not axe_findings, "axe accessibility scan: no problems on any screen" + ("" if not axe_findings else "".join(f"\n   [{k}] " + "\n   ".join(v) for k, v in axe_findings.items())))  # Accessible.
 answers_after = os.path.join(OUT_DIR, "answers_after.json")  # Where the page's saved answers go.
@@ -793,6 +902,7 @@ with open(answers_after, "w", encoding="utf-8") as out:  # Write them.
 topics = rules.load_topics(answers_after)  # Load it the way the bot does.
 check(len(topics) == N and topics[-1]["title"] == "Presentkort", "bot.py loads the file the editor saved")  # The bot can use it.
 server.shutdown()  # Stop the web server.
+shutil.rmtree(DATA, ignore_errors=True)  # Remove the throwaway data folder.
 PW.stop()  # Stop Playwright.
 print("ALL PASSED" if not failed else f"{len(failed)} FAILED: {failed}")  # The verdict.
 print(f"Screenshots: {OUT_DIR}")  # Where to look.
