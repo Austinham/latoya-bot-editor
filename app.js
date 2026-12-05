@@ -144,6 +144,8 @@ const TEXT = { // Every word the page shows, in everyday Swedish and English, wi
     commitHolidayOff: "Tillbaka från ledigheten", // Save note, off.
     testHolidayDraft: "Du är ledig, så kunden får frånvarosvaret. Det hamnar i Utkast, och mejlet flaggas så att du ser det när du är tillbaka.", // Holiday result in draft mode.
     testHolidaySend: "Du är ledig, så kunden får frånvarosvaret direkt. Mejlet flaggas så att du ser det när du är tillbaka.", // Holiday result in send mode.
+    testUnlisted: "Kunden frågar om ”{word}”, som inte går att boka på Bokadirekt. Därför skickar boten aldrig det här själv: svaret hamnar i Utkast och mejlet flaggas, så att du ser det i kvällssammanfattningen.", // Unlisted treatment result.
+    testHolidayUnlisted: "Du är ledig, men kunden frågar om ”{word}”, som inte går att boka på Bokadirekt. Frånvarosvaret hamnar därför bara i Utkast, och mejlet flaggas.", // Unlisted treatment while away.
     testHolidayHandoff: "Du är ledig, men det här låter som ett klagomål eller att kunden vill prata med dig. Frånvarosvaret hamnar därför bara i Utkast, och mejlet flaggas.", // Holiday result for a complaint.
     testUnknown: "Boten känner inte igen frågan. Den svarar inte, utan markerar mejlet så att du ser det och kan svara själv.", // No match result.
     testNothingSent: "Inget skickades. Det här var bara ett test.", // Reassurance under every result.
@@ -289,6 +291,8 @@ const TEXT = { // Every word the page shows, in everyday Swedish and English, wi
     commitHolidayOff: "Tillbaka från ledigheten", // Save note, off.
     testHolidayDraft: "You're on holiday, so the customer gets the away reply. It goes to Drafts, and the email is flagged so you see it when you're back.", // Holiday result in draft mode.
     testHolidaySend: "You're on holiday, so the customer gets the away reply straight away. The email is flagged so you see it when you're back.", // Holiday result in send mode.
+    testUnlisted: "The customer asks about “{word}”, which can't be booked on Bokadirekt. So the bot never sends this by itself: the reply goes to Drafts and the email is flagged, so you see it in the evening summary.", // Unlisted treatment result.
+    testHolidayUnlisted: "You're on holiday, but the customer asks about “{word}”, which can't be booked on Bokadirekt. So the away reply only goes to Drafts, and the email is flagged.", // Unlisted treatment while away.
     testHolidayHandoff: "You're on holiday, but this sounds like a complaint or the customer wants to talk to you. So the away reply only goes to Drafts, and the email is flagged.", // Holiday result for a complaint.
     testUnknown: "The bot doesn't recognise the question. It won't reply, but marks the email so you see it and can answer yourself.", // No match result.
     testNothingSent: "Nothing was sent. This was only a test.", // Reassurance.
@@ -364,6 +368,7 @@ const state = { // Everything the page remembers while it's open: what's the cur
   data: null, // The whole answers.json once loaded: what are the current answers?
   sha: "", // GitHub's fingerprint of the answers file we loaded; saving needs it so we never overwrite a newer change: which version did we start from?
   fixed: null, // The fixed texts from fixed.json, for the test box: what are the greeting, signature and safety words?
+  unlistedWords: [], // Treatments that can't be booked on Bokadirekt, from services.json (read only), e.g. "balayage": which asks always go to her?
   serviceRules: [], // The service rules from services.json (read only), for the test box: which treatments get their own booking link?
   settings: null, // The contents of settings.json, e.g. {"mode": "draft"}: which mode is the bot in?
   settingsSha: "", // GitHub's fingerprint of settings.json, so a mode change never overwrites a newer one; empty if the file doesn't exist yet.
@@ -515,6 +520,7 @@ async function loadAll() { // Loads the answers (needed) and the fixed texts (on
   if (!Array.isArray(state.data.topics)) state.data.topics = []; // Make sure there's a list.
   state.sha = answers.sha; // Remember the version.
   state.fixed = fixed.status === 200 ? fixed.data : null; // Keep the fixed texts if they loaded; the test box explains if not.
+  state.unlistedWords = services.status === 200 && services.data && Array.isArray(services.data.unlisted) ? cleanWords(services.data.unlisted) : []; // The unlisted treatments, or none (like the bot when the file is broken).
   state.serviceRules = services.status === 200 && state.fixed ? loadServiceRules(services.data) : []; // The service rules, or none (then the test box uses the general booking link, like the bot).
   state.settingsStatus = settings.status === 200 ? "ok" : settings.status === 404 ? "missing" : "error"; // Did the mode load, is there no file yet, or did reading fail?
   state.settings = settings.status === 200 && settings.data && typeof settings.data === "object" && !Array.isArray(settings.data) ? settings.data : {}; // The settings, or an empty set.
@@ -645,11 +651,17 @@ function usableTopics() { // Same as rules.py's load_topics: the topics the bot 
   })).filter((item) => item.id && item.keywords.length && item.answer.sv && item.answer.en); // Skip incomplete ones, as the bot does.
 } // End of usableTopics.
 
+function unlistedTreatment(text) { // Same as bot.py's unlisted_treatment: the first word from services.json's "unlisted" list in the email, or null.
+  return state.unlistedWords.find((word) => mentions(text.toLowerCase(), [word])) || null; // E.g. "balayage".
+} // End of unlistedTreatment.
+
 function classify(text, topics) { // Same as bot.py: answer, hand off, or leave for Latoya?
   const lowered = text.toLowerCase(); // Ignore capitals.
   if (mentions(lowered, state.fixed.escalate_keywords)) return { kind: "handoff", topics: [] }; // Complaint or wants a person: hand off.
   let found = topics.filter((topic) => mentions(lowered, topic.keywords)); // Every topic whose words appear.
   if (found.some((topic) => topic.id === "cancel")) found = found.filter((topic) => topic.id !== "booking"); // Cancelling: don't also send the booking answer.
+  const unlisted = unlistedTreatment(lowered); // A treatment that isn't on Bokadirekt, like balayage?
+  if (unlisted) return { kind: "unlisted", topics: found, unlisted }; // Yes: only a draft and a flag, never sent by itself.
   return found.length ? { kind: "answer", topics: found } : { kind: "unknown", topics: [] }; // Answer if anything matched.
 } // End of classify.
 
@@ -759,9 +771,10 @@ function simulate(body) { // Runs a pretend email through the same steps as bot.
   const lang = isSwedish(text) ? "sv" : "en"; // Reply language.
   const result = classify(text, usableTopics()); // The decision.
   const holiday = currentHoliday(); // Is she away?
-  if (holiday) return { kind: "holiday", handoff: result.kind === "handoff", topics: [], lang, reply: holidayReply(lang, holiday.until) }; // Away: everyone gets the away reply; complaints only as a draft.
+  if (holiday) return { kind: "holiday", handoff: result.kind === "handoff", unlisted: result.unlisted || null, topics: [], lang, reply: holidayReply(lang, holiday.until) }; // Away: everyone gets the away reply; complaints only as a draft.
   const signature = "\n\n" + fixed.signature[lang]; // The sign-off.
   if (result.kind === "handoff") return { ...result, lang, reply: fixed.handoff[lang] + signature }; // Hand-off reply.
+  if (result.kind === "unlisted" && !result.topics.length) return { ...result, lang, reply: fixed.handoff[lang] + signature }; // Unlisted treatment and nothing else asked: the short hand-off note as a draft, like bot.py's unlisted_draft.
   if (result.kind === "unknown") return { ...result, lang, reply: "" }; // No reply.
   const person = namedStaff(text); // A named stylist, if any.
   const service = namedService(text); // A named treatment, if any.
@@ -1189,7 +1202,8 @@ function renderTestResult(result) { // Draws the test as a short conversation: h
       result.topics.forEach((topic) => { const chip = el("span", "chip", topic.title); chip.prepend(lineIcon(iconName(topic.icon))); tags.append(chip); }); // One bubble each.
       box.append(tags); // Show them.
       box.append(el("p", "note", t(currentMode() === "send" ? "testAnswerSend" : "testAnswerDraft"))); // Where this reply goes in the current mode.
-    } else if (result.kind === "holiday") box.append(el("p", "note", t(result.handoff ? "testHolidayHandoff" : currentMode() === "send" ? "testHolidaySend" : "testHolidayDraft"))); // Holiday: the away reply, and where it goes.
+    } else if (result.kind === "holiday") box.append(el("p", "note", result.unlisted ? t("testHolidayUnlisted", { word: result.unlisted }) : t(result.handoff ? "testHolidayHandoff" : currentMode() === "send" ? "testHolidaySend" : "testHolidayDraft"))); // Holiday: the away reply, and where it goes.
+    else if (result.kind === "unlisted") box.append(el("p", "note", t("testUnlisted", { word: result.unlisted }))); // A treatment that can't be booked: only a draft, flagged.
     else box.append(el("p", "note", t("testHandoff"))); // Hand-off: explain under the reply.
   } // End of the answer.
   box.append(el("p", "hint", t("testNothingSent"))); // Reassurance.
@@ -1448,7 +1462,7 @@ function deleteTopic(topic) { // Deletes a question after she confirmed: how doe
 
 function logout(message) { // Forgets the key on this phone and shows login: how does she log out, or get sent back?
   localStorage.removeItem(TOKEN_KEY); // Delete the saved key.
-  Object.assign(state, { token: "", data: null, sha: "", fixed: null, serviceRules: [], settings: null, settingsSha: "", settingsStatus: "", confirmSend: false, holidayForm: false, holidayError: "", holidaySaved: "", draft: null, view: { name: "list" }, testResult: null, notice: null }); // Forget everything loaded.
+  Object.assign(state, { token: "", data: null, sha: "", fixed: null, serviceRules: [], unlistedWords: [], settings: null, settingsSha: "", settingsStatus: "", confirmSend: false, holidayForm: false, holidayError: "", holidaySaved: "", draft: null, view: { name: "list" }, testResult: null, notice: null }); // Forget everything loaded.
   renderLogin(message); // Show login, with the reason if there is one.
   if (message) focusLogin(); // Point at the reason, so she notices why she's here.
 } // End of logout.

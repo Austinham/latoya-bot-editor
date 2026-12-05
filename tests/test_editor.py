@@ -102,7 +102,7 @@ def py_sim(body, holiday=None):  # What the real bot.py does with a pretend emai
     if holiday is not None:  # She's away: same as bot.handle's holiday branch.
         until = datetime.date.fromisoformat(holiday) if holiday else None  # Her return day, or none ("snart").
         return {"kind": "holiday", "lang": lang, "ids": [], "reply": bot.holiday_reply(lang, until)}  # The away reply.
-    reply = bot.build_answer(topics, text, lang) if kind == "answer" else rules.HANDOFF_REPLY[lang] if kind == "handoff" else ""  # The reply text, if any.
+    reply = bot.build_answer(topics, text, lang) if kind == "answer" else bot.unlisted_draft(topics, text, lang) if kind == "unlisted" else rules.HANDOFF_REPLY[lang] if kind == "handoff" else ""  # The reply text, if any (unlisted: the draft Latoya checks).
     return {"kind": kind, "lang": lang, "ids": [t["id"] for t in topics], "reply": reply}  # Everything the page also returns.
 
 
@@ -127,6 +127,7 @@ SAMPLES = [  # Pretend customer emails the page and bot.py must treat identicall
     "Vill boka uppsättning till studentbalen", "Boka konsultation om hårförlängning", "Färgning: min dotter har kort hår och jag har långt hår, boka?",  # Updo, consultation, two lengths.
     "Kan jag boka balayage? Jag har långt hår", "Hi, can I book feed-in braids, three braids?", "Vill boka inbakade flätor", "Can I book beaded rows, 2 rows?",  # Balayage, feed-in braids, beaded rows.
     "Boka pärlrader, fyra rader", "Kan jag boka k-tips? 75 strands", "Can I book keratin extensions?", "Kan jag boka en keratinbehandling?",  # Beaded rows, K-tips, keratin treatment.
+    "Vad kostar en balayage?", "Hej, gör ni naglar?", "Can I book a manicure and a haircut for my child?", "Jag är missnöjd med min balayage",  # Not on Bokadirekt: draft and flag; a complaint still wins.
 ]  # End of the samples.
 
 PW = sync_playwright().start()  # Start Playwright.
@@ -339,6 +340,7 @@ fits(page, "holiday on")  # Fits?
 r = test_ask(page, "Vad kostar en klippning?")  # Test while away.
 check("Latoya är ledig" in r and "hamnar i Utkast" in r and "flaggas" in r, "test box while away: away reply, goes to Drafts, flagged")  # Away reply.
 check("klagomål" in test_ask(page, "Jag är missnöjd och vill prata med chefen"), "test box while away: complaint only a draft")  # Complaints safe.
+check("”naglar”" in test_ask(page, "Gör ni naglar?") and "bara i Utkast" in page.inner_text(".test-result"), "test box while away: unlisted treatment only a draft")  # Treatments we can't book stay drafts too.
 check(compare_all(page, iso(back)) == 0, f"away reply matches bot.py exactly on all {len(SAMPLES)} sample emails")  # Same as the bot.
 btn(page, "Ändra dagen").click()  # Change the day.
 check(page.input_value("#holiday-date") == iso(back) and btn(page, "Spara dagen").is_visible(), "'Ändra dagen' opens the box with the current day filled in")  # Prefilled.
@@ -400,6 +402,8 @@ r = test_ask(page, "Hej! Kan jag boka box braids, stora?")  # A named service.
 check("Boka Boxbraid stor" in r and "”Boxbraid stor”" in r and "https://" not in r and page.get_attribute(".bubble-bot a.link-button >> nth=0", "href").endswith("boxbraid-stor-3143486?ss=3143486"), "test box: a named service gets its own booking link, shown as 'Boka Boxbraid stor'")  # Service link.
 r = test_ask(page, "Kan jag boka färgning?")  # A service with lengths, no length given.
 check("Boka Färgning (mellankort)" in r and "flera längder" in r and "Bokningssidan" in r, "test box: guessed length also offers the general booking page")  # Note with general page.
+r = test_ask(page, "Kan jag boka balayage? Jag har långt hår")  # A treatment that isn't on Bokadirekt.
+check("”balayage”" in r and "inte går att boka" in r and "kvällssammanfattningen" in r and "Boka Flerfärg" not in r and "boka-tjanst" not in page.inner_html(".test-result"), "test box: balayage gets no service link, says it's only a draft, flagged for the evening summary")  # Unlisted.
 check("Bokningssidan" in test_ask(page, "Hej, jag vill boka en tid") and "Boka " not in page.inner_text(".bubble-bot"), "test box: no service named, general booking page")  # Fallback.
 axe(page, "start page with test")  # Accessible?
 page.screenshot(path=f"{SHOT}/phone_1_start_test.png", full_page=True)  # Picture.
