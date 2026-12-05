@@ -1,7 +1,7 @@
 // Reply editor for Latoya's mail bot: shows each kind of question as a short conversation, lets her test the bot, and saves her changes to answers.json in the private GitHub repo. What does this file do?
 "use strict"; // Makes the browser stricter about mistakes in this code: will typos show up as errors instead of silently misbehaving?
 
-const CONFIG = { owner: "Austinham", repo: "latoya-mail-bot", branch: "main", answersPath: "answers.json", fixedPath: "fixed.json" }; // Which repo, branch and files hold the bot's texts: where are the replies stored?
+const CONFIG = { owner: "Austinham", repo: "latoya-mail-bot", branch: "main", answersPath: "answers.json", fixedPath: "fixed.json", settingsPath: "settings.json" }; // Which repo, branch and files hold the bot's texts and her draft/send choice: where is everything stored?
 const API = "https://api.github.com"; // GitHub's address for programs: where do we send our requests?
 const TOKEN_KEY = "latoyaEditor.token"; // Name under which the key is remembered on this phone: where is the key kept?
 const LANG_KEY = "latoyaEditor.lang"; // Name under which the chosen page language is remembered: which language did she pick last time?
@@ -38,6 +38,7 @@ const ICON_SHAPES = { // Thin line icons, drawn on a 24×24 grid: lines ("d"), c
   pencil: { d: ["M16.5 3.5a2.1 2.1 0 0 1 3 3L8 18l-4 1 1-4z", "M14 6l3 3"] }, // A pencil, for editing.
   link: { d: ["M10 14a4.5 4.5 0 0 0 6.4 0l3.2-3.2a4.5 4.5 0 0 0-6.4-6.4L12 5.6", "M14 10a4.5 4.5 0 0 0-6.4 0l-3.2 3.2a4.5 4.5 0 0 0 6.4 6.4l1.2-1.2"] }, // Chain links, for web links.
   check: { d: ["M4.5 12.5l5 5 10-11"] }, // A tick, for "done".
+  send: { d: ["M22 2L11 13", "M22 2l-7 20-4-9-9-4z"] }, // A paper plane, for "the bot sends replies itself".
   close: { d: ["M6 6l12 12", "M18 6L6 18"] }, // A cross, for removing.
 }; // End of the icon shapes.
 const TOPIC_ICONS = [ // The icons she can choose for a question, with names screen readers say: which icons are offered?
@@ -92,7 +93,27 @@ const TEXT = { // Every word the page shows, in everyday Swedish and English, wi
     botSays: "Boten svarar", // Label over the bot's bubble.
     botSaysEn: "Boten svarar på engelska", // Label when the reply is English.
     testMatched: "Boten kände igen:", // Label before the matched questions.
-    testHandoff: "Det här låter som ett klagomål eller att kunden vill prata med dig. Boten skickar bara det här korta svaret och markerar mejlet så att du ser det.", // Hand-off result.
+    testHandoff: "Det här låter som ett klagomål eller att kunden vill prata med dig. Sådant svarar boten aldrig på själv: den lägger det här korta svaret i Utkast och flaggar mejlet, så att du bestämmer.", // Hand-off result.
+    testAnswerDraft: "Svaret hamnar i Utkast, så att du kan läsa det innan du skickar.", // Answer result in draft mode.
+    testAnswerSend: "Svaret skickas direkt till kunden.", // Answer result in send mode.
+    modeTitle: "Hur boten svarar", // Mode switch heading.
+    modeHelp: "Välj om boten bara förbereder svaren åt dig eller skickar dem direkt. Klagomål och sådant boten inte förstår kommer alltid till dig.", // Mode "?" explanation.
+    modeDraft: "Boten skriver utkast", // Draft option.
+    modeDraftSub: "Du läser svaren och skickar dem själv.", // Draft option, second line.
+    modeSend: "Boten skickar svar själv", // Send option.
+    modeSendSub: "Svaren går direkt till kunden.", // Send option, second line.
+    modeOn: "På nu", // Marks the option that is on.
+    modeTiming: "Boten läser mejlen varje halvtimme, så en ändring gäller från nästa gång.", // When a change takes effect.
+    modeUnavailable: "Det gick inte att läsa vilket läge boten har just nu. Ladda om sidan för att försöka igen.", // Settings couldn't be read.
+    modeConflict: "Läget ändrades på ett annat ställe samtidigt. Ladda om sidan och försök igen.", // Someone changed the mode first.
+    confirmSend: "Vill du att boten skickar svaren själv? Då får kunderna svaren direkt, utan att du läser dem först.", // Confirm question.
+    confirmSendSafe: "Klagomål, kunder som vill prata med dig och frågor boten inte förstår kommer fortfarande alltid till dig. De besvaras aldrig automatiskt.", // What stays safe.
+    yesSend: "Ja, skicka själv", // Confirm send mode.
+    cancel: "Avbryt", // Cancel.
+    modeSavedSend: "Boten skickar nu svar själv", // After switching to send.
+    modeSavedDraft: "Boten skriver nu utkast", // After switching to draft.
+    commitModeSend: "Läge: boten skickar svar själv", // Save note, send mode.
+    commitModeDraft: "Läge: boten skriver utkast", // Save note, draft mode.
     testUnknown: "Boten känner inte igen frågan. Den svarar inte, utan markerar mejlet så att du ser det och kan svara själv.", // No match result.
     testNothingSent: "Inget skickades. Det här var bara ett test.", // Reassurance under every result.
     typing: "Boten skriver…", // Screen-reader text for the dots.
@@ -189,7 +210,27 @@ const TEXT = { // Every word the page shows, in everyday Swedish and English, wi
     botSays: "The bot replies in Swedish", // Label over the bot's bubble.
     botSaysEn: "The bot replies in English", // Label when the reply is English.
     testMatched: "The bot recognised:", // Label before the matched questions.
-    testHandoff: "This sounds like a complaint or the customer wants to talk to you. The bot only sends this short reply and marks the email so you see it.", // Hand-off result.
+    testHandoff: "This sounds like a complaint or the customer wants to talk to you. The bot never answers these by itself: it puts this short reply in Drafts and flags the email, so you decide.", // Hand-off result.
+    testAnswerDraft: "The reply goes to Drafts, so you can read it before sending.", // Answer result in draft mode.
+    testAnswerSend: "The reply is sent straight to the customer.", // Answer result in send mode.
+    modeTitle: "How the bot replies", // Mode switch heading.
+    modeHelp: "Choose whether the bot only prepares replies for you or sends them straight away. Complaints and anything it doesn't understand always come to you.", // Mode "?" explanation.
+    modeDraft: "The bot writes drafts", // Draft option.
+    modeDraftSub: "You read the replies and send them yourself.", // Draft option, second line.
+    modeSend: "The bot sends replies itself", // Send option.
+    modeSendSub: "Replies go straight to the customer.", // Send option, second line.
+    modeOn: "On now", // Marks the option that is on.
+    modeTiming: "The bot reads the email every half hour, so a change counts from the next time.", // When a change takes effect.
+    modeUnavailable: "Couldn't read which mode the bot is in right now. Reload the page to try again.", // Settings couldn't be read.
+    modeConflict: "The mode was changed somewhere else at the same time. Reload the page and try again.", // Someone changed the mode first.
+    confirmSend: "Do you want the bot to send replies itself? Customers will then get them straight away, without you reading them first.", // Confirm question.
+    confirmSendSafe: "Complaints, customers who want to talk to you and questions the bot doesn't understand still always come to you. They are never answered automatically.", // What stays safe.
+    yesSend: "Yes, send itself", // Confirm send mode.
+    cancel: "Cancel", // Cancel.
+    modeSavedSend: "The bot now sends replies itself", // After switching to send.
+    modeSavedDraft: "The bot now writes drafts", // After switching to draft.
+    commitModeSend: "Läge: boten skickar svar själv", // Save note, send mode (kept Swedish in the history).
+    commitModeDraft: "Läge: boten skriver utkast", // Save note, draft mode.
     testUnknown: "The bot doesn't recognise the question. It won't reply, but marks the email so you see it and can answer yourself.", // No match result.
     testNothingSent: "Nothing was sent. This was only a test.", // Reassurance.
     typing: "The bot is writing…", // Screen-reader text for the dots.
@@ -263,6 +304,11 @@ const state = { // Everything the page remembers while it's open: what's the cur
   data: null, // The whole answers.json once loaded: what are the current answers?
   sha: "", // GitHub's fingerprint of the answers file we loaded; saving needs it so we never overwrite a newer change: which version did we start from?
   fixed: null, // The fixed texts from fixed.json, for the test box: what are the greeting, signature and safety words?
+  settings: null, // The contents of settings.json, e.g. {"mode": "draft"}: which mode is the bot in?
+  settingsSha: "", // GitHub's fingerprint of settings.json, so a mode change never overwrites a newer one; empty if the file doesn't exist yet.
+  settingsStatus: "", // "ok" (read), "missing" (no file yet) or "error" (couldn't read): do we know the mode?
+  confirmSend: false, // True while the "Send replies yourself?" question is showing: is she about to turn on sending?
+  modeSaved: "", // The message shown under the switch right after a change, e.g. "Boten skickar nu svar själv": did her choice get saved?
   view: { name: "list" }, // The screen being shown: list, detail (one question) or edit: where is she?
   draft: null, // The question being edited, as she types it: what has she changed so far?
   draftStart: "", // The draft as it was when editing began, to spot unsaved changes: has she changed anything?
@@ -396,7 +442,7 @@ async function readFile(path) { // Downloads one JSON file from the repo: what's
 } // End of readFile.
 
 async function loadAll() { // Loads the answers (needed) and the fixed texts (only for testing): is everything ready?
-  const [answers, fixed] = await Promise.all([readFile(CONFIG.answersPath), readFile(CONFIG.fixedPath).catch(() => ({ status: 0 }))]); // Fetch both at once.
+  const [answers, fixed, settings] = await Promise.all([readFile(CONFIG.answersPath), readFile(CONFIG.fixedPath).catch(() => ({ status: 0 })), readFile(CONFIG.settingsPath).catch(() => ({ status: 0 }))]); // Fetch all three at once.
   if (answers.status === 401) { logout(t("badToken")); return false; } // Key expired or wrong: back to login with a clear message.
   if (answers.status === 403 || answers.status === 404) { logout(t("noAccess")); return false; } // Key can't see the file.
   if (answers.status !== 200) { renderLoadError(); return false; } // Anything else: offer to try again.
@@ -404,18 +450,28 @@ async function loadAll() { // Loads the answers (needed) and the fixed texts (on
   if (!Array.isArray(state.data.topics)) state.data.topics = []; // Make sure there's a list.
   state.sha = answers.sha; // Remember the version.
   state.fixed = fixed.status === 200 ? fixed.data : null; // Keep the fixed texts if they loaded; the test box explains if not.
+  state.settingsStatus = settings.status === 200 ? "ok" : settings.status === 404 ? "missing" : "error"; // Did the mode load, is there no file yet, or did reading fail?
+  state.settings = settings.status === 200 && settings.data && typeof settings.data === "object" && !Array.isArray(settings.data) ? settings.data : {}; // The settings, or an empty set.
+  state.settingsSha = settings.status === 200 ? settings.sha : ""; // Its version, or empty so saving creates the file.
   return true; // Ready.
 } // End of loadAll.
 
-async function saveAnswers(message) { // Uploads the changed answers.json as a new version: how do her changes reach the bot?
-  const content = JSON.stringify(state.data, null, 2) + "\n"; // Tidy JSON, always valid since the browser builds it.
-  const body = JSON.stringify({ message, content: utf8ToBase64(content), sha: state.sha, branch: CONFIG.branch }); // A note, the file, the version we started from, the branch.
-  const response = await github(fileUrl(CONFIG.answersPath), { method: "PUT", body }); // Send it.
-  if (response.ok) { state.sha = (await response.json()).content.sha; return "ok"; } // Saved: remember the new version.
-  if (response.status === 409) return "conflict"; // Someone saved a newer version first: never overwrite it.
-  if (response.status === 401) return "badToken"; // Key stopped working.
-  if (response.status === 403 || response.status === 404) return "noWrite"; // Key may look but not save.
-  return "saveFailed"; // Any other problem.
+async function saveJson(path, data, sha, message) { // Uploads one JSON file as a new version: how does any change reach the bot?
+  const content = JSON.stringify(data, null, 2) + "\n"; // Tidy JSON, always valid since the browser builds it.
+  const payload = { message, content: utf8ToBase64(content), branch: CONFIG.branch }; // A note, the file and the branch.
+  if (sha) payload.sha = sha; // The version we started from, so a newer change is never overwritten; left out only when creating a new file.
+  const response = await github(fileUrl(path), { method: "PUT", body: JSON.stringify(payload) }); // Send it.
+  if (response.ok) return { result: "ok", sha: (await response.json()).content.sha }; // Saved: hand back the new version.
+  if (response.status === 409 || (response.status === 422 && !sha)) return { result: "conflict" }; // Someone saved first (or created the file meanwhile): never overwrite it.
+  if (response.status === 401) return { result: "badToken" }; // Key stopped working.
+  if (response.status === 403 || response.status === 404) return { result: "noWrite" }; // Key may look but not save.
+  return { result: "saveFailed" }; // Any other problem.
+} // End of saveJson.
+
+async function saveAnswers(message) { // Uploads the changed answers.json: how do her reply changes reach the bot?
+  const saved = await saveJson(CONFIG.answersPath, state.data, state.sha, message); // Save it.
+  if (saved.sha) state.sha = saved.sha; // Remember the new version.
+  return saved.result; // "ok" or what went wrong.
 } // End of saveAnswers.
 
 async function runBusy(task) { // Runs a GitHub job with buttons paused, catching lost internet: how do we stop double taps?
@@ -604,7 +660,7 @@ function show(view) { // Draws a screen for an address: what should she see now?
     } // End of starting.
   } else state.draft = null; // Any other screen: nothing being edited.
   state.view = view; // Remember the screen.
-  Object.assign(state, { confirmDelete: false, confirmCancel: false, englishOpen: false, error: "" }); // Fresh screen: close any open boxes.
+  Object.assign(state, { confirmDelete: false, confirmCancel: false, confirmSend: false, modeSaved: "", englishOpen: false, error: "", notice: null }); // Fresh screen: close any open boxes and old messages.
   render(); // Draw it.
   window.scrollTo(0, 0); // Start at the top.
 } // End of show.
@@ -714,8 +770,73 @@ function renderLoadError() { // Draws a calm "couldn't load" screen with a retry
   app.replaceChildren(problemBox(t("loadFailed"), "error"), button("btn btn-primary", t("tryAgain"), () => runBusy(startUp))); // Message and retry.
 } // End of renderLoadError.
 
-function renderList(app) { // Draws the start page: the test conversation, then the list of questions: what does she see first?
-  const test = el("section", "panel"); // The test box.
+function currentMode() { // The mode the bot will use, read exactly like bot.py does: "draft", "send", or null if unknown: which option is on?
+  if (state.settingsStatus !== "ok") return null; // No file yet, or it couldn't be read: we can't tell.
+  const value = typeof state.settings.mode === "string" ? state.settings.mode.trim().toLowerCase() : ""; // The word in the file, tidied.
+  return value === "send" ? "send" : "draft"; // Only a clear "send" sends; anything else means drafts, as in bot.py.
+} // End of currentMode.
+
+function renderModeSwitch(app) { // Draws the big draft/send switch at the top of the start page: how does the bot reply right now?
+  const box = el("section", "panel"); // The switch part.
+  const heading = section(box, t("modeTitle"), t("modeHelp")); // Heading with "?".
+  if (state.settingsStatus === "error") { box.append(el("p", "note", t("modeUnavailable"))); app.append(box); return; } // Couldn't read it: say so, show no switch.
+  const now = currentMode(); // Which option is on.
+  const group = el("div", "mode-switch"); // The two big options.
+  group.setAttribute("role", "group"); // One group of choices…
+  group.setAttribute("aria-labelledby", heading.id); // …called "Hur boten svarar".
+  for (const option of [{ mode: "draft", icon: "pencil", title: "modeDraft", sub: "modeDraftSub" }, { mode: "send", icon: "send", title: "modeSend", sub: "modeSendSub" }]) { // Drafts first, the safe choice.
+    const isOn = now === option.mode; // Is this the one that's on?
+    const choice = button("mode-option", undefined, () => chooseMode(option.mode), option.icon); // A big button with its icon.
+    choice.setAttribute("aria-pressed", String(isOn)); // Screen readers hear whether it's on.
+    const words = el("span", "mode-text"); // Its words.
+    words.append(el("span", "mode-title", t(option.title)), el("span", "mode-sub", t(option.sub))); // Name and one plain line.
+    if (isOn) words.append(withIcon(el("span", "mode-on", t("modeOn")), "check")); // "På nu" with a tick on the one that's on.
+    choice.append(words); // Words after the icon.
+    group.append(choice); // Add it.
+  } // End of the options.
+  box.append(group); // Show them.
+  const saved = el("p", state.modeSaved ? "good" : "visually-hidden", state.modeSaved); // A green "it's saved" line right under the switch, where she's looking.
+  saved.setAttribute("role", "status"); // Screen readers announce it when it appears.
+  saved.id = "mode-saved"; // So the page can find it.
+  if (state.modeSaved) saved.prepend(lineIcon("check")); // A tick before the words.
+  box.append(saved); // Show it (empty and invisible until there is something to say).
+  if (state.confirmSend) { // She tapped "skickar själv": ask first.
+    const ask = el("div", "confirm"); // Red-edged box.
+    const question = el("p", "confirm-question", t("confirmSend")); // The question.
+    question.tabIndex = -1; // Can receive focus, so keyboard and screen-reader users land on it.
+    ask.append(question, el("p", "hint", t("confirmSendSafe"))); // The question, and what stays safe.
+    ask.append(button("btn btn-primary", t("yesSend"), () => setMode("send"), "send")); // Yes.
+    ask.append(button("btn", t("cancel"), () => { state.confirmSend = false; render(); })); // Cancel: nothing changes.
+    box.append(ask); // Show it under the switch.
+  } // End of the question.
+  box.append(el("p", "hint", t("modeTiming"))); // When a change takes effect.
+  app.append(box); // Show the switch part.
+} // End of renderModeSwitch.
+
+function chooseMode(mode) { // She tapped one of the two options: what happens?
+  if (mode === currentMode() && state.settingsStatus === "ok") return; // Already on: nothing to do.
+  state.modeSaved = ""; // A new choice: clear the old "saved" line.
+  if (mode === "draft") { setMode("draft"); return; } // Back to drafts is always safe: no question.
+  state.confirmSend = true; // Sending on her own: ask first.
+  render(); // Show the question.
+  const question = document.querySelector(".confirm-question"); // The question text.
+  if (question) { question.focus({ preventScroll: true }); question.scrollIntoView({ block: "center", behavior: REDUCED_MOTION.matches ? "auto" : "smooth" }); } // Bring it to her attention.
+} // End of chooseMode.
+
+function setMode(mode) { // Saves the new mode to settings.json: how does her choice reach the bot?
+  const next = { ...state.settings, mode }; // The settings with the new mode, keeping anything else in the file.
+  runBusy(async () => { // Save with buttons paused.
+    const saved = await saveJson(CONFIG.settingsPath, next, state.settingsSha, t(mode === "send" ? "commitModeSend" : "commitModeDraft")); // Upload with a note saying what changed.
+    state.confirmSend = false; // The question is answered either way.
+    if (saved.result === "ok") { Object.assign(state, { settings: next, settingsSha: saved.sha, settingsStatus: "ok", modeSaved: t(mode === "send" ? "modeSavedSend" : "modeSavedDraft") }); render(); } // Saved: the switch moves and a green line under it says so.
+    else if (saved.result === "badToken") logout(t("badToken")); // Key expired: back to login.
+    else showProblem(t(saved.result === "conflict" ? "modeConflict" : saved.result)); // Other problem: explain; the switch still shows the old mode.
+  }); // End of the save.
+} // End of setMode.
+
+function renderList(app) { // Draws the start page: the draft/send switch, the test conversation, then the list of questions: what does she see first?
+  renderModeSwitch(app); // The switch comes first.
+  const test = el("section", "block"); // The test box, with a hairline above it.
   section(test, t("testTitle"), t("testHelp")); // Heading with "?".
   textField(test, { id: "test-input", name: "testmejl", label: t("testLabel"), value: state.testText, onInput: (value) => { state.testText = value; }, multiline: true, placeholder: t("testPlaceholder"), className: "compose" }); // The pretend email, shaped like a customer's message.
   test.append(button("btn btn-primary", t("testButton"), runTest)); // Test button.
@@ -786,6 +907,7 @@ function renderTestResult(result) { // Draws the test as a short conversation: h
       tags.append(el("span", "hint", t("testMatched"))); // Label.
       result.topics.forEach((topic) => { const chip = el("span", "chip", topic.title); chip.prepend(lineIcon(iconName(topic.icon))); tags.append(chip); }); // One bubble each.
       box.append(tags); // Show them.
+      box.append(el("p", "note", t(currentMode() === "send" ? "testAnswerSend" : "testAnswerDraft"))); // Where this reply goes in the current mode.
     } else box.append(el("p", "note", t("testHandoff"))); // Hand-off: explain under the reply.
   } // End of the answer.
   box.append(el("p", "hint", t("testNothingSent"))); // Reassurance.
@@ -1044,7 +1166,7 @@ function deleteTopic(topic) { // Deletes a question after she confirmed: how doe
 
 function logout(message) { // Forgets the key on this phone and shows login: how does she log out, or get sent back?
   localStorage.removeItem(TOKEN_KEY); // Delete the saved key.
-  Object.assign(state, { token: "", data: null, sha: "", fixed: null, draft: null, view: { name: "list" }, testResult: null, notice: null }); // Forget everything loaded.
+  Object.assign(state, { token: "", data: null, sha: "", fixed: null, settings: null, settingsSha: "", settingsStatus: "", confirmSend: false, draft: null, view: { name: "list" }, testResult: null, notice: null }); // Forget everything loaded.
   renderLogin(message); // Show login, with the reason if there is one.
   if (message) focusLogin(); // Point at the reason, so she notices why she's here.
 } // End of logout.

@@ -4,6 +4,7 @@ A phone-friendly page where Latoya edits the mail bot's replies without touching
 
 ## What she sees
 
+- **The switch at the top:** "Boten skriver utkast" or "Boten skickar svar själv", with "På nu" on the one that's on. Turning on sending first asks "Ja, skicka själv" / "Avbryt" and explains that complaints and anything the bot doesn't understand still always come to her; going back to drafts needs no question. It saves to `settings.json` in the bot repo, which the bot reads on every run.
 - **Start page:** a "Testa boten" box at the top. She types a pretend customer email and sees the answer as a short text-message conversation: the customer in a white bubble, the bot in a soft blush one. Nothing is sent or saved. Below it is one big row per kind of question, each with a line icon and a one-line summary.
 - **An open question:** "När kunden skriver…" shows the words that trigger it, and "…svarar boten:" shows the Swedish reply. Links appear as named, underlined links such as "Prislistan", never as long addresses. The English reply is behind "Visa engelska svaret".
 - **Editing in four steps:** name and icon → the customer's words → the reply → the English reply. One big box at a time, with a green **Spara** pinned to the bottom of the screen and a "Sparat!" pop-up with a tick afterwards. If something is missing, Spara jumps to that step and explains why.
