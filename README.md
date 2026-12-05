@@ -44,7 +44,7 @@ A phone-friendly page where Latoya edits the mail bot's replies without touching
 
 ## Tests
 
-`tests/test_editor.py` opens the page in a real browser (Chromium through Playwright) against a fake GitHub, so nothing real is read or saved. It goes through every screen at phone size, both switches, saving, conflicts and logging in and out. It checks that "Testa boten" gives exactly the same answer as `bot.py` on 64 sample emails, normally and while she's on holiday. It also runs the axe accessibility scan on every screen and checks that nothing is wider than the phone.
+`tests/test_editor.py` opens the page in a real browser (Chromium through Playwright) against a fake GitHub, so nothing real is read or saved. It goes through every screen at phone size, both switches, saving, conflicts and logging in and out. It checks that "Testa boten" gives exactly the same answer as `bot.py` on 72 sample emails, normally and while she's on holiday. It also runs the axe accessibility scan on every screen and checks that nothing is wider than the phone.
 
 ```
 pip install playwright

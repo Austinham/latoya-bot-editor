@@ -125,6 +125,8 @@ SAMPLES = [  # Pretend customer emails the page and bot.py must treat identicall
     "Kan jag boka färgning hos Cintia?", "Jag vill avboka min färgning", "How long does colouring take? I want to book", "Vad kostar en färgning?",  # Stylist wins, cancel, "how long".
     "Boka färga ögonbrynen", "Har ni öppet på lördag för slingor? Jag har kort hår", "Kan jag boka olaplex för långt hår och korta?", "Säljer ni presentkort? Vill boka",  # Eyebrows, added link, "presentkort".
     "Vill boka uppsättning till studentbalen", "Boka konsultation om hårförlängning", "Färgning: min dotter har kort hår och jag har långt hår, boka?",  # Updo, consultation, two lengths.
+    "Kan jag boka balayage? Jag har långt hår", "Hi, can I book feed-in braids, three braids?", "Vill boka inbakade flätor", "Can I book beaded rows, 2 rows?",  # Balayage, feed-in braids, beaded rows.
+    "Boka pärlrader, fyra rader", "Kan jag boka k-tips? 75 strands", "Can I book keratin extensions?", "Kan jag boka en keratinbehandling?",  # Beaded rows, K-tips, keratin treatment.
 ]  # End of the samples.
 
 PW = sync_playwright().start()  # Start Playwright.
