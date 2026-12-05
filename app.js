@@ -1,7 +1,7 @@
 // Reply editor for Latoya's mail bot: shows each kind of question as a short conversation, lets her test the bot, and saves her changes to answers.json in the private GitHub repo. What does this file do?
 "use strict"; // Makes the browser stricter about mistakes in this code: will typos show up as errors instead of silently misbehaving?
 
-const CONFIG = { owner: "Austinham", repo: "latoya-mail-bot", branch: "main", answersPath: "answers.json", fixedPath: "fixed.json", settingsPath: "settings.json" }; // Which repo, branch and files hold the bot's texts and her draft/send choice: where is everything stored?
+const CONFIG = { owner: "Austinham", repo: "latoya-mail-bot", branch: "main", answersPath: "answers.json", fixedPath: "fixed.json", settingsPath: "settings.json", servicesPath: "services.json" }; // Which repo, branch and files hold the bot's texts, her switches and the Bokadirekt service links: where is everything stored?
 const API = "https://api.github.com"; // GitHub's address for programs: where do we send our requests?
 const TOKEN_KEY = "latoyaEditor.token"; // Name under which the key is remembered on this phone: where is the key kept?
 const LANG_KEY = "latoyaEditor.lang"; // Name under which the chosen page language is remembered: which language did she pick last time?
@@ -209,6 +209,7 @@ const TEXT = { // Every word the page shows, in everyday Swedish and English, wi
     untitled: "(utan namn)", // No name.
     staffLink: "{name}s bokningssida", // Staff link label.
     otherLink: "Länk till {host}", // Unknown link label.
+    serviceLink: "Boka {name}", // A treatment's own booking link, e.g. "Boka Boxbraid mellan".
   }, // End of Swedish.
   en: { // English texts, same keys.
     appTitle: "Latoya's mail bot", // Page heading.
@@ -353,6 +354,7 @@ const TEXT = { // Every word the page shows, in everyday Swedish and English, wi
     untitled: "(no name)", // No name.
     staffLink: "{name}'s booking page", // Staff link label.
     otherLink: "Link to {host}", // Unknown link label.
+    serviceLink: "Book {name}", // A treatment's own booking link.
   }, // End of English.
 }; // End of the texts.
 
@@ -362,6 +364,7 @@ const state = { // Everything the page remembers while it's open: what's the cur
   data: null, // The whole answers.json once loaded: what are the current answers?
   sha: "", // GitHub's fingerprint of the answers file we loaded; saving needs it so we never overwrite a newer change: which version did we start from?
   fixed: null, // The fixed texts from fixed.json, for the test box: what are the greeting, signature and safety words?
+  serviceRules: [], // The service rules from services.json (read only), for the test box: which treatments get their own booking link?
   settings: null, // The contents of settings.json, e.g. {"mode": "draft"}: which mode is the bot in?
   settingsSha: "", // GitHub's fingerprint of settings.json, so a mode change never overwrites a newer one; empty if the file doesn't exist yet.
   settingsStatus: "", // "ok" (read), "missing" (no file yet) or "error" (couldn't read): do we know the mode?
@@ -504,7 +507,7 @@ async function readFile(path) { // Downloads one JSON file from the repo: what's
 } // End of readFile.
 
 async function loadAll() { // Loads the answers (needed) and the fixed texts (only for testing): is everything ready?
-  const [answers, fixed, settings] = await Promise.all([readFile(CONFIG.answersPath), readFile(CONFIG.fixedPath).catch(() => ({ status: 0 })), readFile(CONFIG.settingsPath).catch(() => ({ status: 0 }))]); // Fetch all three at once.
+  const [answers, fixed, settings, services] = await Promise.all([readFile(CONFIG.answersPath), readFile(CONFIG.fixedPath).catch(() => ({ status: 0 })), readFile(CONFIG.settingsPath).catch(() => ({ status: 0 })), readFile(CONFIG.servicesPath).catch(() => ({ status: 0 }))]); // Fetch all four at once; only the answers are required.
   if (answers.status === 401) { logout(t("badToken")); return false; } // Key expired or wrong: back to login with a clear message.
   if (answers.status === 403 || answers.status === 404) { logout(t("noAccess")); return false; } // Key can't see the file.
   if (answers.status !== 200) { renderLoadError(); return false; } // Anything else: offer to try again.
@@ -512,6 +515,7 @@ async function loadAll() { // Loads the answers (needed) and the fixed texts (on
   if (!Array.isArray(state.data.topics)) state.data.topics = []; // Make sure there's a list.
   state.sha = answers.sha; // Remember the version.
   state.fixed = fixed.status === 200 ? fixed.data : null; // Keep the fixed texts if they loaded; the test box explains if not.
+  state.serviceRules = services.status === 200 && state.fixed ? loadServiceRules(services.data) : []; // The service rules, or none (then the test box uses the general booking link, like the bot).
   state.settingsStatus = settings.status === 200 ? "ok" : settings.status === 404 ? "missing" : "error"; // Did the mode load, is there no file yet, or did reading fail?
   state.settings = settings.status === 200 && settings.data && typeof settings.data === "object" && !Array.isArray(settings.data) ? settings.data : {}; // The settings, or an empty set.
   state.settingsSha = settings.status === 200 ? settings.sha : ""; // Its version, or empty so saving creates the file.
@@ -562,6 +566,8 @@ function splitUrl(match) { // Separates punctuation stuck to the end of a link, 
 function linkLabel(url) { // Gives a link a friendly name: what should the button say?
   const known = LINKS.find((item) => item.url === url); // One of the salon's named links?
   if (known) return known.label; // Yes: its name, e.g. "Prislistan".
+  const service = serviceByLink(url); // One of the Bokadirekt treatments?
+  if (service) return t("serviceLink", { name: service.name }); // E.g. "Boka Boxbraid mellan".
   const fixed = state.fixed; // The fixed texts, which list the staff.
   if (fixed && url.startsWith(fixed.staff_link_base)) { // A stylist's own booking link?
     const person = fixed.staff.find((p) => url === fixed.staff_link_base + p.id); // Whose link is it?
@@ -698,6 +704,55 @@ function holidayReply(lang, until) { // Same as bot.py's holiday_reply: both lan
   return parts.join("\n\n") + "\n\n" + fixed.signature[lang]; // Both, then the signature.
 } // End of holidayReply.
 
+function cleanWords(words) { // Same as rules.py's clean_words: trimmed, lowercase, no blanks: which words do we look for?
+  return (Array.isArray(words) ? words : []).map((word) => String(word).trim().toLowerCase()).filter(Boolean); // Clean words only.
+} // End of cleanWords.
+
+function loadServiceRules(data) { // Same as rules.py's load_service_rules: services.json into ready match rules; anything broken means none: which treatments get their own link?
+  try { // A broken file must never break the page.
+    const services = new Map(data.services.map((item) => [item.id, { name: String(item.name).trim(), link: String(item.link).trim() }])); // Every service by its number.
+    const lengths = {}; // The words for short, medium and long hair.
+    for (const [key, words] of Object.entries(data.lengths || {})) lengths[key] = cleanWords(words); // Cleaned.
+    const notes = state.fixed.service_note || {}; // The "choose another length/size" sentences.
+    return data.match.flatMap((rule) => { // Each rule, most specific first.
+      const words = cleanWords(rule.words); // The words that pick it.
+      if (!words.length || !services.has(rule.service)) return []; // No words, or its service is gone: skipped, as in the bot.
+      const variants = (rule.variants || []).map((variant) => ({ words: "length" in variant ? lengths[variant.length] || [] : cleanWords(variant.words), service: services.get(variant.service) })).filter((variant) => variant.words.length && variant.service); // The usable exact choices.
+      const note = Object.prototype.hasOwnProperty.call(notes, rule.note) ? rule.note : null; // "lengths" or "sizes", if that sentence exists.
+      return [{ words, with: cleanWords(rule.with), service: services.get(rule.service), variants, note }]; // The ready rule.
+    }); // End of the rules.
+  } catch (error) { console.error(error); return []; } // Wrong shape: no service links.
+} // End of loadServiceRules.
+
+function serviceByLink(url) { // Finds the treatment a booking link belongs to: which service is this link for?
+  for (const rule of state.serviceRules) { // Each rule…
+    if (rule.service.link === url) return rule.service; // …its usual service…
+    const variant = rule.variants.find((item) => item.service.link === url); // …or one of its exact choices.
+    if (variant) return variant.service; // Found.
+  } // End of the rules.
+  return null; // Not a treatment link.
+} // End of serviceByLink.
+
+function namedService(text) { // Same as bot.py's named_service: which treatment does the email name, if any?
+  const lowered = text.toLowerCase(); // Ignore capitals.
+  for (const rule of state.serviceRules) { // Most specific first.
+    if (!mentions(lowered, rule.words)) continue; // Its words aren't there.
+    if (rule.with.length && !mentions(lowered, rule.with)) continue; // It also needs another word, which is missing.
+    const chosen = []; // The exact choices the email points to.
+    for (const variant of rule.variants) if (mentions(lowered, variant.words) && !chosen.includes(variant.service)) chosen.push(variant.service); // Each mentioned one, once.
+    if (chosen.length === 1) return { ...chosen[0], note: null }; // Exactly one: that service, no guessing.
+    return { ...rule.service, note: rule.variants.length ? rule.note : null }; // The usual service, with the note when there were choices.
+  } // End of the rules.
+  return null; // No treatment named.
+} // End of namedService.
+
+function serviceParagraph(service, lang) { // Same as bot.py's service_paragraph: the "book this treatment" paragraph.
+  const fixed = state.fixed; // The fixed texts.
+  let text = fixed.service_booking_answer[lang].split("{service}").join(service.name).split("{link}").join(service.link); // Name and link filled in.
+  if (service.note) text += " " + fixed.service_note[service.note][lang].split("{link}").join(fixed.booking_link); // "Choose another length here", with the general page.
+  return text; // The paragraph.
+} // End of serviceParagraph.
+
 function simulate(body) { // Runs a pretend email through the same steps as bot.py's handle(): what would the bot do?
   const fixed = state.fixed; // The fixed texts.
   const text = stripQuoted("\n" + body); // Same as the bot: empty subject, a line break, then the text.
@@ -709,11 +764,15 @@ function simulate(body) { // Runs a pretend email through the same steps as bot.
   if (result.kind === "handoff") return { ...result, lang, reply: fixed.handoff[lang] + signature }; // Hand-off reply.
   if (result.kind === "unknown") return { ...result, lang, reply: "" }; // No reply.
   const person = namedStaff(text); // A named stylist, if any.
+  const service = namedService(text); // A named treatment, if any.
   const parts = [fixed.greeting[lang]]; // Start with the greeting.
   for (const topic of result.topics) { // One paragraph per matched question.
     if (topic.id === "booking" && person) parts.push(fixed.staff_booking_answer[lang].split("{name}").join(person.name).split("{link}").join(person.link)); // That stylist's own link.
+    else if (topic.id === "booking" && service) parts.push(serviceParagraph(service, lang)); // That treatment's own link.
     else parts.push(topic.answer[lang]); // The normal answer.
   } // End of the paragraphs.
+  const ids = result.topics.map((topic) => topic.id); // Which questions were answered.
+  if (service && !ids.includes("booking") && !ids.includes("cancel") && parts.some((part) => part.includes(fixed.booking_link))) parts.push(serviceParagraph(service, lang)); // Only the general page offered: add the direct link, as in bot.py.
   parts.push(fixed.closing[lang] + signature); // "Reply if you need more" and the signature.
   return { ...result, lang, reply: parts.join("\n\n") }; // The whole reply, paragraphs separated by blank lines.
 } // End of simulate.
@@ -1389,7 +1448,7 @@ function deleteTopic(topic) { // Deletes a question after she confirmed: how doe
 
 function logout(message) { // Forgets the key on this phone and shows login: how does she log out, or get sent back?
   localStorage.removeItem(TOKEN_KEY); // Delete the saved key.
-  Object.assign(state, { token: "", data: null, sha: "", fixed: null, settings: null, settingsSha: "", settingsStatus: "", confirmSend: false, holidayForm: false, holidayError: "", holidaySaved: "", draft: null, view: { name: "list" }, testResult: null, notice: null }); // Forget everything loaded.
+  Object.assign(state, { token: "", data: null, sha: "", fixed: null, serviceRules: [], settings: null, settingsSha: "", settingsStatus: "", confirmSend: false, holidayForm: false, holidayError: "", holidaySaved: "", draft: null, view: { name: "list" }, testResult: null, notice: null }); // Forget everything loaded.
   renderLogin(message); // Show login, with the reason if there is one.
   if (message) focusLogin(); // Point at the reason, so she notices why she's here.
 } // End of logout.
