@@ -34,6 +34,7 @@ import rules  # noqa: E402  The bot's loaded texts and rules.
 
 ANSWERS_FIXTURE = os.path.join(FIXTURES, "answers.json")  # The frozen answers file.
 rules.TOPICS = rules.load_topics(ANSWERS_FIXTURE)  # Make the real bot use the same frozen answers as the page, so they can be compared fairly.
+rules.UNLISTED_WORDS = rules.load_unlisted_words(ANSWERS_FIXTURE)  # And the same "can't be booked" list, which also lives in answers.json.
 
 
 def read_text(path):  # Reads a text file as UTF-8: what's in it?
@@ -413,6 +414,103 @@ check("känner inte igen" in test_ask(page, "Säljer ni presentkort?"), "test: u
 check(repo["n"] == n_before_tests, "testing saved nothing")  # Nothing saved.
 page.locator(".help-button").first.click()  # Tap the first "?".
 check(page.locator(".help-text").first.is_visible() and page.get_attribute(".help-button >> nth=0", "aria-expanded") == "true", "'?' unfolds help and tells screen readers")  # Help opens.
+
+# ---------- Treatments that can't be booked (the list in answers.json) ----------
+def unlisted_box(page):  # The "Behandlingar som inte går att boka" part of the start page.
+    return page.locator("section.block", has=page.locator("h2", has_text="Behandlingar som inte går att boka"))  # Found by its heading.
+
+
+def saved_list():  # The list in the fake repo's answers.json right now.
+    return json.loads(files["answers.json"]["text"]).get("unlisted")  # E.g. ["balayage", ...].
+
+
+def sync_bot_with_repo():  # Makes the real bot use the page's latest saved answers and list, so they can be compared.
+    after = os.path.join(OUT_DIR, "answers_now.json")  # A scratch copy.
+    with open(after, "w", encoding="utf-8") as out:  # Write it.
+        out.write(files["answers.json"]["text"])  # The text the page saved.
+    rules.TOPICS = rules.load_topics(after)  # Her answers, as the bot would load them.
+    rules.UNLISTED_WORDS = rules.load_unlisted_words(after)  # Her list, as the bot would load it.
+
+
+box = unlisted_box(page)  # The list part.
+first_list = saved_list()  # The list we started with.
+check(box.is_visible() and box.locator("li.chip").count() == len(first_list) and box.locator("ul.chips").get_attribute("aria-labelledby"), "start page shows 'Behandlingar som inte går att boka' as a named list of bubbles")  # Shown.
+check(box.locator("li.chip", has_text="balayage").locator("button").get_attribute("aria-label") == "Ta bort balayage från listan", "each bubble's cross says what it removes")  # Labelled crosses.
+check(min(box.locator("button").evaluate_all("bs => bs.map(b => b.getBoundingClientRect().height)")) >= 40, "the crosses and 'Lägg till' are big enough to tap (40px+)")  # Big targets.
+n0 = repo["n"]  # Saves so far.
+box.get_by_role("button", name="Lägg till", exact=True).click()  # Add with an empty box.
+check("Rutan är tom" in box.inner_text() and page.evaluate("document.activeElement.id") == "unlisted-error" and page.get_attribute("#unlisted-word", "aria-invalid") == "true", "empty box: explained, focus on the message, box marked")  # Explained.
+for typed, words, label in [("tack", "nästan alla mejl", "everyday word refused"), ("färgning", "går att boka på Bokadirekt", "bookable service refused"), ("balayage", "finns redan i listan", "duplicate refused"), ("ok", "för kort", "too short refused")]:  # Words that can't go on the list.
+    page.fill("#unlisted-word", typed)  # Type it.
+    page.press("#unlisted-word", "Enter")  # Add with Enter.
+    check(words in box.locator(".error").inner_text() and repo["n"] == n0, f"list: {label} ('{typed}'), nothing saved")  # Refused.
+check(page.input_value("#unlisted-word") == "ok", "a refused word stays in the box to fix")  # Her typing kept.
+axe(page, "unlisted list error")  # Accessible?
+page.fill("#unlisted-word", "Piercing, tatuering")  # Two new treatments, with a capital.
+box.get_by_role("button", name="Lägg till", exact=True).click()  # Add them.
+page.wait_for_selector("#unlisted-saved.good")  # The green line.
+check(saved_list() == first_list + ["piercing", "tatuering"] and repo["commits"][-1] == "Går inte att boka: piercing, tatuering", "both saved to answers.json, lowercase, with a clear note")  # Saved.
+check(len(json.loads(files["answers.json"]["text"])["topics"]) == N, "her answers untouched by the list change")  # Topics kept.
+check(page.inner_text("#unlisted-saved") == "Tillagt: ”piercing”, ”tatuering”. Frågor om det hamnar nu i Utkast och flaggas." and page.input_value("#unlisted-word") == "" and box.locator(".error").count() == 0, "green line says what was added; box emptied; old problem gone")  # Confirmed.
+check(page.evaluate("document.activeElement.id") == ("unlisted-word" if page.evaluate("FINE_POINTER.matches") else "unlisted-saved"), "after adding: cursor back in the box with a mouse, focus on the green line on a touch phone (no keyboard popping up)")  # Focus follows the pointer, as the page decides.
+axe(page, "unlisted list saved")  # Accessible?
+box.scroll_into_view_if_needed()  # Bring it into view for the picture.
+page.screenshot(path=f"{SHOT}/phone_11_unlisted.png")  # Picture.
+fits(page, "unlisted list")  # Fits?
+r = test_ask(page, "Hej! Gör ni piercing?")  # The new word in the test box.
+check("”piercing”" in r and "inte går att boka" in r, "test box uses the new word straight away")  # Used at once.
+sync_bot_with_repo()  # The bot reads the newly saved list.
+check(bot.classify("hej! gör ni piercing?")[0] == "unlisted" and compare_all(page) == 0, "bot.py reads the saved list the same way; test box still matches bot.py on every sample")  # Same as the bot.
+box.locator("li.chip", has_text="piercing").get_by_role("button").click()  # Remove "piercing".
+page.wait_for_function("() => document.querySelector('#unlisted-saved')?.textContent.startsWith('Borttaget')", timeout=5000)  # Wait for the green line.
+check("piercing" not in saved_list() and "tatuering" in saved_list() and repo["commits"][-1] == "Går att svara på igen: piercing", "the cross removes it at once, with a clear note")  # Removed.
+check(page.evaluate("document.activeElement.id") == "unlisted-saved" and "svarar nu på frågor om det som vanligt" in page.inner_text("#unlisted-saved"), "after removing: focus on the green line, which says the bot answers it again")  # Confirmed.
+undo = box.get_by_role("button", name="Lägg tillbaka ”piercing”", exact=True)  # The undo button.
+check(undo.is_visible(), "after removing: 'Lägg tillbaka ”piercing”' offered right under the green line")  # Undo offered.
+page.keyboard.press("Tab")  # From the focused green line, one Tab.
+check(page.evaluate("document.activeElement.textContent") == "Lägg tillbaka ”piercing”", "keyboard: the undo button is the next stop after the green line")  # Reachable.
+undo.click()  # Undo.
+page.wait_for_function("() => document.querySelector('#unlisted-saved')?.textContent.startsWith('Tillagt')", timeout=5000)  # Wait for the green line.
+check("piercing" in saved_list() and repo["commits"][-1] == "Går inte att boka: piercing" and box.get_by_role("button", name=re.compile("^Lägg tillbaka")).count() == 0, "undo puts it back and saves; the undo button goes away")  # Back.
+box.locator("li.chip", has_text="piercing").get_by_role("button").click()  # Remove it again for the next checks.
+page.wait_for_function("() => document.querySelector('#unlisted-saved')?.textContent.startsWith('Borttaget')", timeout=5000)  # Removed.
+check("inte går att boka" not in test_ask(page, "Hej! Gör ni piercing?"), "removed word: test box no longer drafts it")  # Gone.
+repo["mode"] = "conflict"  # Pretend someone else saves first.
+page.fill("#unlisted-word", "smycken")  # A new word.
+page.press("#unlisted-word", "Enter")  # Add it.
+page.wait_for_selector("#unlisted-error")  # The problem message.
+check("ändrades på ett annat ställe" in page.inner_text("#unlisted-error") and box.locator("li.chip", has_text="smycken").count() == 0 and "smycken" not in saved_list() and page.input_value("#unlisted-word") == "smycken", "conflict: clear message, list as before, her typing kept")  # Nothing overwritten.
+repo["mode"] = "ok"  # Normal again.
+
+# ---------- Her own answer wins over the list ----------
+answers_before = dict(files["answers.json"])  # The answers file as it is now, to put back afterwards.
+own = json.loads(files["answers.json"]["text"])  # Her answers.
+own["topics"].append({"id": "nails", "title": "Naglar", "icon": "chat", "summary": "", "keywords": ["naglar", "nagelvård"], "answer": {"sv": "Ja, vi gör naglar. Boka på https://www.bokadirekt.se/places/latoya-har-skonhet-59717", "en": "Yes, we do nails."}})  # Her own nails answer, with a word that's on the list.
+files["answers.json"] = {"text": json.dumps(own, ensure_ascii=False, indent=2), "sha": "own-1"}  # Saved somewhere else, e.g. on her phone.
+page.reload()  # Load it.
+page.wait_for_selector("a.row")  # Start page.
+r = test_ask(page, "Hej! Gör ni naglar?")  # Her word.
+check("Ja, vi gör naglar" in r and "inte går att boka" not in r and "hamnar i Utkast" in r, "her own 'Naglar' answer wins over the list: answered normally (drafts mode)")  # Her answer.
+check("”fransar”" in test_ask(page, "Gör ni naglar och fransar?"), "a listed word her answer doesn't use still goes to her")  # Not covered.
+sync_bot_with_repo()  # The bot reads her answer too.
+check(bot.classify("hej! gör ni naglar?")[0] == "answer" and compare_all(page) == 0 and page.evaluate("b => simulate(b).kind", "Gör ni naglar och fransar?") == bot.classify("gör ni naglar och fransar?")[0], "bot.py agrees: her answer wins, other words still drafted; every sample matches")  # Same as the bot.
+page.fill("#unlisted-word", "nagelvård")  # A word her answer uses.
+page.press("#unlisted-word", "Enter")  # Add it.
+page.wait_for_selector("#unlisted-saved.good")  # Saved.
+check("eget svar med samma ord (”Naglar”)" in page.inner_text("#unlisted-saved"), "adding a word her answer uses: allowed, and the green line says her answer still wins")  # Explained.
+open_topic(page, "Naglar")  # Open her answer.
+lnk(page, "Ändra svaret").click()  # Edit.
+page.wait_for_selector(".steps")  # The editor.
+btn(page, "Nästa").click()  # Step 2, the words.
+check("står bland behandlingarna som inte går att boka" in page.inner_text("#app") and "gäller ditt svar" in page.inner_text("#app"), "editing her answer's words: a note says her answer wins over the list")  # Note.
+axe(page, "edit words with unlisted note")  # Accessible?
+btn(page, "Avbryt utan att spara").click()  # Leave without changes.
+page.wait_for_selector(".detail-title")  # The question screen.
+files["answers.json"] = {**answers_before, "sha": "own-2"}  # Put the answers back as they were, as a newer version.
+sync_bot_with_repo()  # The bot reads them again.
+page.goto(URL)  # Start page.
+page.wait_for_selector("a.row")  # Loaded.
+check(rows(page).count() == N and "nagelvård" not in saved_list(), "answers back as before for the rest of the test")  # Restored.
 
 # ---------- One question ----------
 open_topic(page, "Priser")  # Open "Priser".

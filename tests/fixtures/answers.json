@@ -1,5 +1,5 @@
 {
-  "_about": "The bot's answers. Edited from the phone editor page; rules.py reads this file on every run. JSON can't hold comments, so this note explains it instead. Each topic: id (fixed, never shown), title (name shown in the editor), icon and summary (only used by the editor's list), keywords (word starts that trigger it, lowercase), answer.sv / answer.en (reply paragraph, links written straight into the text). The ids 'booking' and 'cancel' are used by bot.py: booking swaps in a stylist's own link, cancel stops the booking answer being added.",
+  "_about": "The bot's answers. Edited from the phone editor page; rules.py reads this file on every run. JSON can't hold comments, so this note explains it instead. Each topic: id (fixed, never shown), title (name shown in the editor), icon and summary (only used by the editor's list), keywords (word starts that trigger it, lowercase), answer.sv / answer.en (reply paragraph, links written straight into the text). The ids 'booking' and 'cancel' are used by bot.py: booking swaps in a stylist's own link, cancel stops the booking answer being added. 'unlisted' lists treatments that can't be booked on Bokadirekt (e.g. balayage): an email that mentions one is never answered automatically, only saved as a draft and flagged, unless one of the matching topics uses that word itself, then that topic is answered as usual. Latoya edits the list in the editor under 'Behandlingar som inte går att boka'.",
   "topics": [
     {
       "id": "booking",
@@ -170,5 +170,40 @@
         "en": "You can read more about our courses here: https://latoya.se/utbildning/"
       }
     }
+  ],
+  "unlisted": [
+    "balayage",
+    "balyage",
+    "ombre",
+    "ombré",
+    "babylights",
+    "baby lights",
+    "airtouch",
+    "hårbotox",
+    "hair botox",
+    "microblading",
+    "fransar",
+    "fransförlängning",
+    "lashes",
+    "lash lift",
+    "lash ext",
+    "naglar",
+    "nagelförlängning",
+    "gelenaglar",
+    "gelénaglar",
+    "manikyr",
+    "pedikyr",
+    "manicure",
+    "pedicure",
+    "nails",
+    "vaxning",
+    "waxing",
+    "makeup",
+    "make-up",
+    "sminkning",
+    "dreadlocks",
+    "dreads",
+    "locs",
+    "silk press"
   ]
 }

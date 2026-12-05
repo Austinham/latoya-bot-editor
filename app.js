@@ -193,6 +193,25 @@ const TEXT = { // Every word the page shows, in everyday Swedish and English, wi
     wordLabel: "Nytt ord", // Label for the word box.
     wordPlaceholder: "Skriv ett ord…", // Example in the word box.
     addWord: "Lägg till", // Add word button.
+    unlistedTitle: "Behandlingar som inte går att boka", // Heading of the list.
+    unlistedHelp: "Frågar en kund om något av det här skickar boten aldrig svaret själv, inte ens när den annars skickar svar själv eller när du är ledig. Svaret hamnar i Utkast och mejlet flaggas, så att du ser det i kvällssammanfattningen. Har du skrivit ett eget svar med samma ord gäller ditt svar som vanligt.", // "?" explanation.
+    unlistedIntro: "Frågor om de här behandlingarna svarar du på själv: svaret hamnar i Utkast och mejlet flaggas.", // One-line explanation.
+    unlistedEmpty: "Listan är tom, så boten svarar på alla frågor som vanligt.", // No treatments.
+    unlistedLabel: "Ny behandling", // Label of the box.
+    unlistedPlaceholder: "T.ex. naglar…", // Example in the box (short, so it fits next to the button on a phone).
+    unlistedRemove: "Ta bort {word} från listan", // Screen-reader label for the cross.
+    unlistedNothing: "Rutan är tom. Skriv en behandling, till exempel naglar, och tryck på Lägg till.", // Empty box.
+    unlistedCommon: "Det här går inte att lägga till: {words}. Sådana ord finns i nästan alla mejl, så då skulle boten nästan aldrig svara själv. Skriv namnet på behandlingen, till exempel naglar.", // Everyday word.
+    unlistedBookable: "{words} går att boka på Bokadirekt, och då skickar boten en länk direkt till behandlingen. Därför kan den inte stå i listan.", // Bookable service.
+    unlistedDuplicate: "{words} finns redan i listan.", // Already there.
+    unlistedSavedAdd: "Tillagt: {words}. Frågor om det hamnar nu i Utkast och flaggas.", // After adding.
+    unlistedSavedOwn: "Tillagt: {words}. Du har ett eget svar med samma ord ({titles}), så det svaret skickas som vanligt.", // After adding a word her own answer uses.
+    unlistedSavedRemove: "Borttaget: ”{word}”. Boten svarar nu på frågor om det som vanligt.", // After removing.
+    unlistedUndo: "Lägg tillbaka ”{word}”", // Undo button after removing.
+    unlistedConflict: "Svaren ändrades på ett annat ställe samtidigt. Ladda om sidan och försök igen.", // Someone saved first.
+    commitUnlistedAdd: "Går inte att boka: {words}", // Save note when adding.
+    commitUnlistedRemove: "Går att svara på igen: {word}", // Save note when removing.
+    wordsOnUnlisted: "{words} står bland behandlingarna som inte går att boka. Eftersom det här svaret har samma ord gäller ditt svar, och boten svarar som vanligt.", // Her answer wins.
     removeWord: "Ta bort ordet {word}", // Screen-reader label for the cross.
     replyHint: "Skriv svaret som kunden ska få. Hälsningen och signaturen läggs till automatiskt.", // Swedish reply hint.
     englishHint: "Skriv samma svar på engelska.", // English reply hint.
@@ -340,6 +359,25 @@ const TEXT = { // Every word the page shows, in everyday Swedish and English, wi
     wordLabel: "New word", // Label for the word box.
     wordPlaceholder: "Type a word…", // Example in the word box.
     addWord: "Add", // Add word button.
+    unlistedTitle: "Treatments that can't be booked", // Heading of the list.
+    unlistedHelp: "If a customer asks about any of these, the bot never sends the reply by itself, not even when it otherwise sends replies itself or when you're on holiday. The reply goes to Drafts and the email is flagged, so you see it in the evening summary. If you've written your own answer with the same word, your answer is used as usual.", // "?" explanation.
+    unlistedIntro: "You answer questions about these treatments yourself: the reply goes to Drafts and the email is flagged.", // One-line explanation.
+    unlistedEmpty: "The list is empty, so the bot answers every question as usual.", // No treatments.
+    unlistedLabel: "New treatment", // Label of the box.
+    unlistedPlaceholder: "E.g. nails…", // Example in the box (short, so it fits next to the button on a phone).
+    unlistedRemove: "Remove {word} from the list", // Screen-reader label for the cross.
+    unlistedNothing: "The box is empty. Type a treatment, for example nails, and tap Add.", // Empty box.
+    unlistedCommon: "This can't be added: {words}. Words like these are in almost every email, so the bot would hardly ever answer by itself. Type the treatment's name, for example nails.", // Everyday word.
+    unlistedBookable: "{words} can be booked on Bokadirekt, and then the bot sends a link straight to the treatment. So it can't be on the list.", // Bookable service.
+    unlistedDuplicate: "{words} is already on the list.", // Already there.
+    unlistedSavedAdd: "Added: {words}. Questions about it now go to Drafts and are flagged.", // After adding.
+    unlistedSavedOwn: "Added: {words}. You have your own answer with the same word ({titles}), so that answer is still sent as usual.", // After adding a word her own answer uses.
+    unlistedSavedRemove: "Removed: “{word}”. The bot now answers questions about it as usual.", // After removing.
+    unlistedUndo: "Put “{word}” back", // Undo button after removing.
+    unlistedConflict: "The answers were changed somewhere else at the same time. Reload the page and try again.", // Someone saved first.
+    commitUnlistedAdd: "Går inte att boka: {words}", // Save note when adding (kept Swedish in the history).
+    commitUnlistedRemove: "Går att svara på igen: {word}", // Save note when removing (kept Swedish in the history).
+    wordsOnUnlisted: "{words} is on the list of treatments that can't be booked. Because this answer has the same word, your answer is used and the bot replies as usual.", // Her answer wins.
     removeWord: "Remove the word {word}", // Screen-reader label for the cross.
     replyHint: "Write the reply in Swedish. The greeting and signature are added automatically.", // Swedish reply hint.
     englishHint: "Write the same reply in English.", // English reply hint.
@@ -368,7 +406,6 @@ const state = { // Everything the page remembers while it's open: what's the cur
   data: null, // The whole answers.json once loaded: what are the current answers?
   sha: "", // GitHub's fingerprint of the answers file we loaded; saving needs it so we never overwrite a newer change: which version did we start from?
   fixed: null, // The fixed texts from fixed.json, for the test box: what are the greeting, signature and safety words?
-  unlistedWords: [], // Treatments that can't be booked on Bokadirekt, from services.json (read only), e.g. "balayage": which asks always go to her?
   serviceRules: [], // The service rules from services.json (read only), for the test box: which treatments get their own booking link?
   settings: null, // The contents of settings.json, e.g. {"mode": "draft"}: which mode is the bot in?
   settingsSha: "", // GitHub's fingerprint of settings.json, so a mode change never overwrites a newer one; empty if the file doesn't exist yet.
@@ -379,6 +416,10 @@ const state = { // Everything the page remembers while it's open: what's the cur
   holidayDate: "", // The day picked in that box, e.g. "2026-12-27", or empty for "snart": when is she back?
   holidayError: "", // A problem with the picked day, shown in the box: must she pick another day?
   holidaySaved: "", // The green line under the holiday switch right after a change: did it get saved?
+  unlistedSaved: "", // The green line under the "Behandlingar som inte går att boka" list right after a change: did it get saved?
+  unlistedError: "", // A problem with the treatment she typed, shown above the box: must she type something else?
+  unlistedUndo: "", // The treatment she just removed, so the green line can offer to put it back: can she undo a slip of the finger?
+  unlistedInput: "", // What she has typed in the "Ny behandling" box, kept while the page redraws: which treatment is she adding?
   view: { name: "list" }, // The screen being shown: list, detail (one question) or edit: where is she?
   draft: null, // The question being edited, as she types it: what has she changed so far?
   draftStart: "", // The draft as it was when editing began, to spot unsaved changes: has she changed anything?
@@ -520,7 +561,6 @@ async function loadAll() { // Loads the answers (needed) and the fixed texts (on
   if (!Array.isArray(state.data.topics)) state.data.topics = []; // Make sure there's a list.
   state.sha = answers.sha; // Remember the version.
   state.fixed = fixed.status === 200 ? fixed.data : null; // Keep the fixed texts if they loaded; the test box explains if not.
-  state.unlistedWords = services.status === 200 && services.data && Array.isArray(services.data.unlisted) ? cleanWords(services.data.unlisted) : []; // The unlisted treatments, or none (like the bot when the file is broken).
   state.serviceRules = services.status === 200 && state.fixed ? loadServiceRules(services.data) : []; // The service rules, or none (then the test box uses the general booking link, like the bot).
   state.settingsStatus = settings.status === 200 ? "ok" : settings.status === 404 ? "missing" : "error"; // Did the mode load, is there no file yet, or did reading fail?
   state.settings = settings.status === 200 && settings.data && typeof settings.data === "object" && !Array.isArray(settings.data) ? settings.data : {}; // The settings, or an empty set.
@@ -651,8 +691,18 @@ function usableTopics() { // Same as rules.py's load_topics: the topics the bot 
   })).filter((item) => item.id && item.keywords.length && item.answer.sv && item.answer.en); // Skip incomplete ones, as the bot does.
 } // End of usableTopics.
 
-function unlistedTreatment(text) { // Same as bot.py's unlisted_treatment: the first word from services.json's "unlisted" list in the email, or null.
-  return state.unlistedWords.find((word) => mentions(text.toLowerCase(), [word])) || null; // E.g. "balayage".
+function unlistedWords() { // Same as rules.py's load_unlisted_words: the treatments in answers.json's "unlisted" list, cleaned; anything odd counts as none: which asks go to her?
+  return cleanWords(Array.isArray(state.data?.unlisted) ? state.data.unlisted : []); // E.g. ["balayage", "naglar"].
+} // End of unlistedWords.
+
+function coveredByAnswers(word, topics) { // Same as bot.py's covered_by_answers: does one of her matched answers use this treatment word? Then her answer wins.
+  const own = topics.flatMap((topic) => topic.keywords); // Every trigger word of the answers that matched.
+  return own.some((keyword) => mentions(word, [keyword]) || mentions(keyword, [word])); // One starts a word of the other, e.g. "lash" and "lash lift".
+} // End of coveredByAnswers.
+
+function unlistedTreatment(text, topics = []) { // Same as bot.py's unlisted_treatment: the first listed treatment in the email that none of her matched answers covers, or null.
+  const lowered = text.toLowerCase(); // Ignore capitals.
+  return unlistedWords().find((word) => mentions(lowered, [word]) && !coveredByAnswers(word, topics)) || null; // E.g. "balayage".
 } // End of unlistedTreatment.
 
 function classify(text, topics) { // Same as bot.py: answer, hand off, or leave for Latoya?
@@ -660,7 +710,7 @@ function classify(text, topics) { // Same as bot.py: answer, hand off, or leave 
   if (mentions(lowered, state.fixed.escalate_keywords)) return { kind: "handoff", topics: [] }; // Complaint or wants a person: hand off.
   let found = topics.filter((topic) => mentions(lowered, topic.keywords)); // Every topic whose words appear.
   if (found.some((topic) => topic.id === "cancel")) found = found.filter((topic) => topic.id !== "booking"); // Cancelling: don't also send the booking answer.
-  const unlisted = unlistedTreatment(lowered); // A treatment that isn't on Bokadirekt, like balayage?
+  const unlisted = unlistedTreatment(lowered, found); // A treatment that can't be booked on Bokadirekt, like balayage, that none of her own answers covers?
   if (unlisted) return { kind: "unlisted", topics: found, unlisted }; // Yes: only a draft and a flag, never sent by itself.
   return found.length ? { kind: "answer", topics: found } : { kind: "unknown", topics: [] }; // Answer if anything matched.
 } // End of classify.
@@ -839,7 +889,7 @@ function show(view) { // Draws a screen for an address: what should she see now?
     } // End of starting.
   } else state.draft = null; // Any other screen: nothing being edited.
   state.view = view; // Remember the screen.
-  Object.assign(state, { confirmDelete: false, confirmCancel: false, confirmSend: false, modeSaved: "", holidayForm: false, holidayError: "", holidaySaved: "", englishOpen: false, error: "", notice: null }); // Fresh screen: close any open boxes and old messages.
+  Object.assign(state, { confirmDelete: false, confirmCancel: false, confirmSend: false, modeSaved: "", holidayForm: false, holidayError: "", holidaySaved: "", unlistedSaved: "", unlistedUndo: "", unlistedError: "", englishOpen: false, error: "", notice: null }); // Fresh screen: close any open boxes and old messages.
   render(); // Draw it.
   window.scrollTo(0, 0); // Start at the top.
 } // End of show.
@@ -1155,7 +1205,108 @@ function renderList(app) { // Draws the start page: the holiday switch, the draf
   } // End of the questions.
   list.append(link("btn", t("addTopic"), { name: "edit", isNew: true }, false, "plus")); // Add a new question.
   app.append(list); // Show the questions part.
+  renderUnlisted(app); // Then the treatments the bot never answers on its own.
 } // End of renderList.
+
+function quoted(words) { // Writes words the Swedish way, e.g. ”naglar”, ”fransar”: how are words shown in a message?
+  return words.map((word) => "”" + word + "”").join(", "); // Each in quotation marks.
+} // End of quoted.
+
+function ownAnswersWith(word) { // Her own answers that use this treatment word, so her answer wins: which of her questions covers it?
+  return usableTopics().filter((topic) => coveredByAnswers(word, [topic])); // Every usable answer with an overlapping trigger word.
+} // End of ownAnswersWith.
+
+function renderUnlisted(app) { // Draws "Behandlingar som inte går att boka": treatments she always answers herself: which ones are on the list?
+  const box = el("section", "block"); // Its own part, with a hairline above it.
+  const heading = section(box, t("unlistedTitle"), t("unlistedHelp")); // Heading with "?".
+  box.append(el("p", "hint", t("unlistedIntro"))); // What the list does, in one line.
+  const words = unlistedWords(); // The current list.
+  if (!words.length) box.append(el("p", "hint", t("unlistedEmpty"))); // Empty: say what that means.
+  else { // There are treatments.
+    const chips = el("ul", "chips"); // The treatments as bubbles, a real list for screen readers.
+    chips.setAttribute("aria-labelledby", heading.id); // Named by the heading.
+    chips.setAttribute("translate", "no"); // Never auto-translated.
+    for (const word of words) { // One bubble per treatment.
+      const chip = el("li", "chip", word); // The bubble.
+      const remove = button("chip-remove", undefined, () => removeUnlisted(word), "close"); // A thin cross removes it.
+      remove.setAttribute("aria-label", t("unlistedRemove", { word })); // Screen readers say "Ta bort naglar från listan".
+      chip.append(remove); // Put the cross in the bubble.
+      chips.append(chip); // Add the bubble.
+    } // End of the bubbles.
+    box.append(chips); // Show them.
+  } // End of the list.
+  const saved = el("p", state.unlistedSaved ? "good" : "visually-hidden", state.unlistedSaved); // A green "it's saved" line right under the list, where she's looking.
+  saved.setAttribute("role", "status"); // Screen readers announce it when it appears.
+  saved.id = "unlisted-saved"; // So the page can find it.
+  saved.tabIndex = -1; // Can receive focus after a bubble she removed disappears.
+  if (state.unlistedSaved) saved.prepend(lineIcon("check")); // A tick before the words.
+  box.append(saved); // Show it (empty and invisible until there is something to say).
+  if (state.unlistedSaved && state.unlistedUndo) { const word = state.unlistedUndo; box.append(button("btn", t("unlistedUndo", { word }), () => undoRemoveUnlisted(word), "refresh")); } // Right after a removal: "Lägg tillbaka ”naglar”", the next stop after the green line.
+  const label = el("label", null, t("unlistedLabel")); // "Ny behandling".
+  label.htmlFor = "unlisted-word"; // Linked to the box.
+  box.append(label); // Show it.
+  if (state.unlistedError) { const problem = problemBox(state.unlistedError, "error"); problem.id = "unlisted-error"; box.append(problem); } // What's wrong with what she typed, above the box.
+  const row = el("div", "add-word"); // Box and button side by side, like adding a trigger word.
+  const input = textField(row, { id: "unlisted-word", name: "ny-behandling", value: state.unlistedInput || "", onInput: (value) => { state.unlistedInput = value; }, placeholder: t("unlistedPlaceholder") }); // Where she types a treatment.
+  input.setAttribute("autocapitalize", "off"); // Words are lowercase.
+  input.setAttribute("enterkeyhint", "done"); // The phone's Enter key says "Klar".
+  if (state.unlistedError) { input.setAttribute("aria-invalid", "true"); input.setAttribute("aria-describedby", "unlisted-error"); } // Marked as needing a fix, with the reason read out.
+  input.addEventListener("keydown", (event) => { if (event.key === "Enter") { event.preventDefault(); addUnlisted(); } }); // Enter adds it.
+  row.append(button("btn btn-primary", t("addWord"), addUnlisted, "plus")); // "Lägg till".
+  box.append(row); // Show them.
+  app.append(box); // Show the part.
+} // End of renderUnlisted.
+
+function unlistedProblem(words) { // Checks the treatments she typed: can they go on the list, and if not, why?
+  const common = words.filter((word) => BLOCKED_WORDS.includes(word)); // Everyday words, found in almost every email.
+  if (common.length) return t("unlistedCommon", { words: quoted(common) }); // Then almost nothing would be answered on its own.
+  const short = words.filter((word) => word.length < MIN_KEYWORD_LENGTH); // Too short.
+  if (short.length) return t("shortWords", { words: quoted(short) }); // Explain, like for trigger words.
+  const bookable = words.filter((word) => state.serviceRules.length && namedService(word)); // Treatments she can book on Bokadirekt.
+  if (bookable.length) return t("unlistedBookable", { words: quoted(bookable) }); // The bot links straight to those, so they can't be here.
+  const already = words.filter((word) => unlistedWords().includes(word)); // Already on the list.
+  if (already.length) return t("unlistedDuplicate", { words: quoted(already) }); // Say so.
+  return ""; // All fine.
+} // End of unlistedProblem.
+
+function addUnlisted() { // "Lägg till": puts what she typed on the list and saves it: can she add it?
+  const words = [...new Set(cleanWords(String(state.unlistedInput || "").split(",")))]; // One or more treatments, separated by commas, cleaned, no doubles.
+  const problem = words.length ? unlistedProblem(words) : t("unlistedNothing"); // Anything wrong? An empty box is too.
+  state.unlistedSaved = ""; // A new try: clear the old green line.
+  if (problem) { state.unlistedError = problem; state.focusError = true; render(); return; } // Explain, keep what she typed.
+  const own = words.flatMap((word) => ownAnswersWith(word).map((topic) => topic.title)); // Her own answers that already use these words.
+  const message = own.length ? t("unlistedSavedOwn", { words: quoted(words), titles: quoted([...new Set(own)]) }) : t("unlistedSavedAdd", { words: quoted(words) }); // What the green line will say.
+  saveUnlisted([...unlistedWords(), ...words], message, t("commitUnlistedAdd", { words: words.join(", ") }), true); // Save the longer list.
+} // End of addUnlisted.
+
+function removeUnlisted(word) { // The cross on a bubble: takes the treatment off the list and saves at once; a "Lägg tillbaka" button undoes it, so no question.
+  state.unlistedSaved = ""; // Clear the old green line.
+  saveUnlisted(unlistedWords().filter((item) => item !== word), t("unlistedSavedRemove", { word }), t("commitUnlistedRemove", { word }), false, word); // Save the shorter list, remembering the word for undo.
+} // End of removeUnlisted.
+
+function undoRemoveUnlisted(word) { // "Lägg tillbaka": puts a just-removed treatment back on the list.
+  state.unlistedSaved = ""; // Clear the old green line.
+  if (unlistedWords().includes(word)) { state.unlistedUndo = ""; render(); return; } // Already back (shouldn't happen): nothing to save.
+  saveUnlisted([...unlistedWords(), word], t("unlistedSavedAdd", { words: quoted([word]) }), t("commitUnlistedAdd", { words: word }), false); // Save the list with it again.
+} // End of undoRemoveUnlisted.
+
+function saveUnlisted(next, savedText, message, wasTyping, removed = "") { // Saves the list in answers.json, undoing it if saving fails: how does her change reach the bot?
+  const had = Object.prototype.hasOwnProperty.call(state.data, "unlisted"); // Was there a list in the file before?
+  const before = state.data.unlisted; // The old list, to put back if saving fails.
+  state.data.unlisted = next; // The new list.
+  let saved = false; // Becomes true only when GitHub confirms.
+  runBusy(async () => { // Save with buttons paused.
+    const result = await saveAnswers(message); // Upload answers.json with a note saying what changed.
+    if (result === "ok") { saved = true; Object.assign(state, { unlistedSaved: savedText, unlistedUndo: removed, unlistedError: "", unlistedInput: wasTyping ? "" : state.unlistedInput, testResult: null }); } // Saved: green line; an old test answer may now be wrong, so it goes.
+    else if (result === "badToken") logout(t("badToken")); // Key expired: back to login.
+    else { state.unlistedError = t(result === "conflict" ? "unlistedConflict" : result); state.focusError = true; } // Other problem: explain above the box.
+  }).then(() => { // After the attempt, whatever happened:
+    if (!state.data) return; // Logged out: nothing to draw.
+    if (!saved) { if (had) state.data.unlisted = before; else delete state.data.unlisted; } // Not saved: the list as it was.
+    render(); // Redraw.
+    if (saved) (wasTyping && FINE_POINTER.matches ? $("unlisted-word") : $("unlisted-saved"))?.focus({ preventScroll: true }); // With a mouse, back in the box for the next one; on a phone, on the green line, so no keyboard pops up and nobody is left on a vanished cross.
+  }); // End of the save.
+} // End of saveUnlisted.
 
 function autoSummary(topic) { // Makes a one-line summary from the reply when none is written: what does this question do?
   const text = toTags(topic.answer?.sv || "").split("\n")[0]; // First line of the Swedish reply, links as tags.
@@ -1339,6 +1490,8 @@ function stepWords(panel, draft) { // Step 2: the words that make the bot answer
   }); // End of the words.
   asked.append(chips); // Words in the bubble.
   if (draft.keywords.length) { const thread = el("div", "thread"); thread.append(asked); panel.append(thread); } // Show the bubble once there are words.
+  const listed = unlistedWords().filter((word) => coveredByAnswers(word, [{ keywords: draft.keywords }])); // Treatments on the "can't be booked" list that her words cover.
+  if (listed.length) panel.append(el("p", "note", t("wordsOnUnlisted", { words: quoted(listed) }))); // Her answer wins: say so, so she isn't surprised.
   const label = el("label", null, t("wordLabel")); // "Nytt ord".
   label.htmlFor = "edit-word"; // Linked to the box.
   panel.append(label); // Show it.
@@ -1462,7 +1615,7 @@ function deleteTopic(topic) { // Deletes a question after she confirmed: how doe
 
 function logout(message) { // Forgets the key on this phone and shows login: how does she log out, or get sent back?
   localStorage.removeItem(TOKEN_KEY); // Delete the saved key.
-  Object.assign(state, { token: "", data: null, sha: "", fixed: null, serviceRules: [], unlistedWords: [], settings: null, settingsSha: "", settingsStatus: "", confirmSend: false, holidayForm: false, holidayError: "", holidaySaved: "", draft: null, view: { name: "list" }, testResult: null, notice: null }); // Forget everything loaded.
+  Object.assign(state, { token: "", data: null, sha: "", fixed: null, serviceRules: [], unlistedSaved: "", unlistedError: "", settings: null, settingsSha: "", settingsStatus: "", confirmSend: false, holidayForm: false, holidayError: "", holidaySaved: "", draft: null, view: { name: "list" }, testResult: null, notice: null }); // Forget everything loaded.
   renderLogin(message); // Show login, with the reason if there is one.
   if (message) focusLogin(); // Point at the reason, so she notices why she's here.
 } // End of logout.
