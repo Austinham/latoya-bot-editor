@@ -42,6 +42,23 @@ A phone-friendly page where Latoya edits the mail bot's replies without touching
 - **A change broke something:** open `answers.json` in the repo on github.com → History → pick the last good version and restore it, or ask Claude to.
 - **Austin editing the bot on his PC:** run `git pull` first, because her changes land in the repo, not on the PC.
 
+## Tests
+
+`tests/test_editor.py` opens the page in a real browser (Chromium through Playwright) against a fake GitHub, so nothing real is read or saved. It goes through every screen at phone size, both switches, saving, conflicts and logging in and out. It checks that "Testa boten" gives exactly the same answer as `bot.py` on 64 sample emails, normally and while she's on holiday. It also runs the axe accessibility scan on every screen and checks that nothing is wider than the phone.
+
+```
+pip install playwright
+python -m playwright install chromium
+python tests/test_editor.py
+```
+
+- It needs the bot repo next to this one (`../latoya-mail-bot`); otherwise pass its folder: `python tests/test_editor.py path/to/latoya-mail-bot` (or set `LATOYA_BOT_DIR`).
+- It prints PASS/FAIL per check, ends with `ALL PASSED`, and exits with 1 if anything failed. Screenshots land in `tests/output/` (not committed).
+- The answers come from `tests/fixtures/answers.json`, a frozen copy, so Latoya's phone edits never break the test. `fixed.json` and `services.json` are read from the bot repo, so the comparison with `bot.py` always uses the real ones. Refresh the fixture only if you change the test on purpose.
+- `tests/axe.min.js` is axe-core 4.10.2 by Deque Systems (MPL-2.0), copied unchanged.
+
+Run it after any change to `app.js`, `style.css`, or the bot's matching. If you change matching in `bot.py`, change `simulate()` in `app.js` too; this test will tell you if they differ.
+
 ## Changing the page
 
 `app.js` has the repo name at the top (`CONFIG`), the one-tap links (`LINKS`), and every Swedish and English text (`TEXT`). The page is Swedish by default and has an *In English* link at the bottom.

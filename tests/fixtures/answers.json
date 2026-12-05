@@ -1,0 +1,174 @@
+{
+  "_about": "The bot's answers. Edited from the phone editor page; rules.py reads this file on every run. JSON can't hold comments, so this note explains it instead. Each topic: id (fixed, never shown), title (name shown in the editor), icon and summary (only used by the editor's list), keywords (word starts that trigger it, lowercase), answer.sv / answer.en (reply paragraph, links written straight into the text). The ids 'booking' and 'cancel' are used by bot.py: booking swaps in a stylist's own link, cancel stops the booking answer being added.",
+  "topics": [
+    {
+      "id": "booking",
+      "title": "Bokning",
+      "icon": "📅",
+      "summary": "skickar bokningslänken",
+      "keywords": [
+        "boka",
+        "bokning",
+        "ledig tid",
+        "lediga tider",
+        "få en tid",
+        "tid hos",
+        "book",
+        "appointment",
+        "available time",
+        "omboka"
+      ],
+      "answer": {
+        "sv": "Du bokar enklast direkt på Bokadirekt. Där ser du alla lediga tider och kan välja behandling och frisör: https://www.bokadirekt.se/places/latoya-har-skonhet-59717",
+        "en": "The easiest way to book is on Bokadirekt, where you can see every free time and choose the treatment and stylist: https://www.bokadirekt.se/places/latoya-har-skonhet-59717"
+      }
+    },
+    {
+      "id": "prices",
+      "title": "Priser",
+      "icon": "💰",
+      "summary": "skickar prislistan",
+      "keywords": [
+        "pris",
+        "kostar",
+        "kostnad",
+        "kosta",
+        "vad tar du",
+        "price",
+        "cost",
+        "how much",
+        "prislista",
+        "hur mycket"
+      ],
+      "answer": {
+        "sv": "Alla priser finns här: https://latoya.se/priser/\nVissa behandlingar har ett från-pris eftersom det beror på hårets längd och tjocklek. Är du osäker kan du boka en konsultation.",
+        "en": "You can find all our prices here: https://latoya.se/priser/\nSome treatments have a starting price because it depends on the length and thickness of your hair. If you're unsure, you can book a consultation."
+      }
+    },
+    {
+      "id": "cancel",
+      "title": "Avboka eller flytta tid",
+      "icon": "🔄",
+      "summary": "förklarar hur man avbokar eller flyttar en tid",
+      "keywords": [
+        "avboka",
+        "omboka",
+        "flytta min tid",
+        "ändra min tid",
+        "cancel",
+        "reschedule",
+        "change my appointment",
+        "move my appointment",
+        "ställa in",
+        "kan inte komma"
+      ],
+      "answer": {
+        "sv": "Du kan avboka eller flytta din tid via länken i din bokningsbekräftelse från Bokadirekt, eller i Bokadirekt-appen. Vill du boka en ny tid hittar du oss här: https://www.bokadirekt.se/places/latoya-har-skonhet-59717",
+        "en": "You can cancel or move your appointment using the link in your Bokadirekt booking confirmation, or in the Bokadirekt app. If you'd like to book a new time, you'll find us here: https://www.bokadirekt.se/places/latoya-har-skonhet-59717"
+      }
+    },
+    {
+      "id": "address",
+      "title": "Adress",
+      "icon": "📍",
+      "summary": "berättar var salongen ligger",
+      "keywords": [
+        "adress",
+        "var ligger",
+        "hitta till",
+        "hitta er",
+        "address",
+        "where are you",
+        "location",
+        "directions",
+        "parkering",
+        "hitta hit",
+        "hittar hit",
+        "hittar jag hit",
+        "hittar till"
+      ],
+      "answer": {
+        "sv": "Salongen ligger på Davidshallsgatan 21, 211 45 Malmö. Alla kontaktuppgifter hittar du här: https://latoya.se/kontakt/",
+        "en": "The salon is at Davidshallsgatan 21, 211 45 Malmö. You'll find all our contact details here: https://latoya.se/kontakt/"
+      }
+    },
+    {
+      "id": "hours",
+      "title": "Öppettider",
+      "icon": "🕐",
+      "summary": "visar lediga tider på Bokadirekt",
+      "keywords": [
+        "öppettid",
+        "öppet",
+        "har ni öppet",
+        "opening hours",
+        "are you open",
+        "open on",
+        "what time do you"
+      ],
+      "answer": {
+        "sv": "Våra tider varierar, så det enklaste är att titta på Bokadirekt där alla lediga tider syns: https://www.bokadirekt.se/places/latoya-har-skonhet-59717",
+        "en": "Our hours vary, so the easiest way is to check Bokadirekt, where all free times are shown: https://www.bokadirekt.se/places/latoya-har-skonhet-59717"
+      }
+    },
+    {
+      "id": "extensions",
+      "title": "Hårförlängning",
+      "icon": "💇‍♀️",
+      "summary": "berättar om hårförlängning",
+      "keywords": [
+        "hårförlängning",
+        "löshår",
+        "extension",
+        "tape",
+        "extensions",
+        "tejp",
+        "keratin",
+        "mikroringar",
+        "clip-in",
+        "clip in"
+      ],
+      "answer": {
+        "sv": "Vi erbjuder flera metoder för hårförlängning. Priserna hittar du på https://latoya.se/priser/ och vill du ha hjälp att välja metod kan du boka en konsultation: https://www.bokadirekt.se/places/latoya-har-skonhet-59717",
+        "en": "We offer several hair extension methods. You'll find prices at https://latoya.se/priser/ and if you'd like help choosing a method, you can book a consultation: https://www.bokadirekt.se/places/latoya-har-skonhet-59717"
+      }
+    },
+    {
+      "id": "curly",
+      "title": "Lockigt hår och flätor",
+      "icon": "sparkle",
+      "summary": "berättar om lockigt hår och flätor",
+      "keywords": [
+        "lockigt",
+        "lockar",
+        "afro",
+        "flätor",
+        "curly",
+        "braids"
+      ],
+      "answer": {
+        "sv": "Vi erbjuder bland annat box braids och permanent för lockigt hår. Alla priser finns här: https://latoya.se/priser/\nHar du frågor om just ditt hår kan du boka en konsultation: https://www.bokadirekt.se/places/latoya-har-skonhet-59717",
+        "en": "Among other things, we offer box braids and perms for curly hair. You'll find all our prices here: https://latoya.se/priser/\nIf you have questions about your own hair, you can book a consultation: https://www.bokadirekt.se/places/latoya-har-skonhet-59717"
+      }
+    },
+    {
+      "id": "education",
+      "title": "Utbildning",
+      "icon": "🎓",
+      "summary": "skickar länken till utbildningarna",
+      "keywords": [
+        "utbildning",
+        "kurs",
+        "lära mig",
+        "course",
+        "training",
+        "class",
+        "certifikat"
+      ],
+      "answer": {
+        "sv": "Läs mer om våra utbildningar här: https://latoya.se/utbildning/",
+        "en": "You can read more about our courses here: https://latoya.se/utbildning/"
+      }
+    }
+  ]
+}

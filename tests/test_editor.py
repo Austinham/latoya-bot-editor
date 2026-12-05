@@ -1,0 +1,649 @@
+"""End-to-end test of the reply editor in a real browser (Playwright, Chromium) against a fake GitHub: every screen at phone size, the holiday and draft/send switches, the test box matching bot.py exactly, accessibility (axe), and screenshots.
+
+Run from anywhere:  python tests/test_editor.py [path-to-latoya-mail-bot]
+Needs: pip install playwright  and  python -m playwright install chromium
+The bot repo is found next to this repo (../latoya-mail-bot) unless a path or LATOYA_BOT_DIR is given.
+Exit code 0 means everything passed; 1 means something failed (listed at the end)."""  # What does this file do, and how is it run?
+
+import base64  # Packs and unpacks file contents the way GitHub's API does: how does the fake GitHub send files?
+import datetime  # Today's date and dates around it, for the holiday tests: what day is it?
+import functools  # Lets the little web server serve one chosen folder: which folder does it serve?
+import http.server  # A tiny local web server for the editor's files: how does the browser open the page?
+import json  # Reads and writes the JSON files the editor saves: what's in them?
+import os  # Builds paths to the files and folders: where is everything?
+import re  # Pattern matching for a few text checks: is there an emoji or a straight quote?
+import sys  # Command-line argument, imports from the bot repo, and the exit code: what did we get, and did it pass?
+import threading  # Runs the web server in the background while the test drives the browser: how do both run at once?
+
+from playwright.sync_api import sync_playwright  # Drives a real Chromium browser: how does the test tap and read the page?
+
+TESTS_DIR = os.path.dirname(os.path.abspath(__file__))  # This tests folder: where are we?
+EDITOR_DIR = os.path.dirname(TESTS_DIR)  # The editor repo, one level up: which page do we test?
+BOT_DIR = os.path.abspath(sys.argv[1] if len(sys.argv) > 1 else os.environ.get("LATOYA_BOT_DIR") or os.path.join(EDITOR_DIR, "..", "latoya-mail-bot"))  # The bot repo: from the command line, the LATOYA_BOT_DIR setting, or next to this repo.
+OUT_DIR = os.path.join(TESTS_DIR, "output")  # Screenshots and scratch files go here (ignored by git): where do results go?
+FIXTURES = os.path.join(TESTS_DIR, "fixtures")  # A frozen copy of answers.json, so her phone edits never break the test: which answers do we test with?
+os.makedirs(OUT_DIR, exist_ok=True)  # Make the output folder if it isn't there yet.
+if not os.path.isfile(os.path.join(BOT_DIR, "bot.py")):  # The bot repo isn't where we looked.
+    sys.exit(f"Can't find bot.py in {BOT_DIR}. Pass the bot repo's folder: python tests/test_editor.py path/to/latoya-mail-bot")  # Say how to fix it and stop.
+
+with open(os.path.join(TESTS_DIR, "axe.min.js"), encoding="utf-8") as axe_file:  # The axe accessibility checker (MPL-2.0, copied unchanged).
+    AXE = axe_file.read()  # Its code, injected into the page later.
+sys.path.insert(0, BOT_DIR)  # Let Python import bot.py and rules.py from the bot repo: where is the real bot?
+import bot  # noqa: E402  The real bot, so the test box can be compared with it.
+import rules  # noqa: E402  The bot's loaded texts and rules.
+
+ANSWERS_FIXTURE = os.path.join(FIXTURES, "answers.json")  # The frozen answers file.
+rules.TOPICS = rules.load_topics(ANSWERS_FIXTURE)  # Make the real bot use the same frozen answers as the page, so they can be compared fairly.
+
+
+def read_text(path):  # Reads a text file as UTF-8: what's in it?
+    with open(path, encoding="utf-8") as file:  # Open it.
+        return file.read()  # Its text.
+
+
+START_SETTINGS = {"mode": "draft", "holiday": {"on": False, "until": ""}, "summary": {"on": True, "to": "latoya@latoya.se"}}  # The settings the fake repo starts with: drafts, working, summary on.
+files = {  # The fake repo's files: name → text and version fingerprint.
+    "answers.json": {"text": read_text(ANSWERS_FIXTURE), "sha": "v0"},  # Her answers (frozen copy).
+    "fixed.json": {"text": read_text(os.path.join(BOT_DIR, "fixed.json")), "sha": "v0"},  # The bot's real fixed texts.
+    "settings.json": {"text": json.dumps(START_SETTINGS), "sha": "v0"},  # Starting settings.
+    "services.json": {"text": read_text(os.path.join(BOT_DIR, "services.json")), "sha": "v0"},  # The bot's real service links.
+}  # End of the fake files.
+repo = {"n": 0, "commits": [], "mode": "ok"}  # Save counter, save notes, and "conflict" to pretend someone else saved first.
+N = len(json.loads(files["answers.json"]["text"])["topics"])  # How many questions the answers file has.
+
+
+def handle(route):  # The fake GitHub API: answers the page's reads and saves: what does GitHub say?
+    req = route.request  # The page's request.
+    if req.headers.get("authorization") != "Bearer good-token":  # Any key but the right one.
+        return route.fulfill(status=401, json={"message": "Bad credentials"})  # Refused, like an expired key.
+    name = req.url.split("/contents/")[1].split("?")[0]  # Which file, e.g. answers.json.
+    f = files.get(name)  # That file, if it exists.
+    if f is None and req.method == "GET":  # Reading a file that isn't there.
+        return route.fulfill(status=404, json={"message": "Not Found"})  # Not found, like GitHub.
+    if req.method == "GET":  # Reading a file.
+        b64 = base64.b64encode(f["text"].encode()).decode()  # Packed as base64.
+        return route.fulfill(status=200, json={"content": "\n".join(b64[i:i + 60] for i in range(0, len(b64), 60)), "sha": f["sha"]})  # With line breaks every 60 characters, like GitHub.
+    assert name in ("answers.json", "settings.json"), "editor tried to write " + name  # The page may only ever save these two files.
+    body = json.loads(req.post_data)  # What it wants to save.
+    if f is None:  # Creating a new file.
+        assert "sha" not in body, "sha sent when creating " + name  # A new file has no old version to name.
+        f = files[name] = {"text": "", "sha": ""}  # Make it.
+    elif repo["mode"] == "conflict" or body.get("sha") != f["sha"]:  # Someone else saved first, or the page started from an old version.
+        return route.fulfill(status=409, json={"message": "conflict"})  # Refused, like GitHub.
+    f["text"] = base64.b64decode(body["content"]).decode("utf-8")  # Store the new text.
+    repo["n"] += 1  # One more save.
+    f["sha"] = f"v{repo['n']}"  # A new version fingerprint.
+    repo["commits"].append(body["message"])  # Remember the save note.
+    return route.fulfill(status=200, json={"content": {"sha": f["sha"]}})  # Saved.
+
+
+class Quiet(http.server.SimpleHTTPRequestHandler):  # The local web server, without a log line per file: how is the page served?
+    def log_message(self, *args):  # Called for every request.
+        pass  # Say nothing.
+
+
+server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), functools.partial(Quiet, directory=EDITOR_DIR))  # Serve the editor folder on a free port on this computer only.
+threading.Thread(target=server.serve_forever, daemon=True).start()  # Run it in the background.
+URL = f"http://127.0.0.1:{server.server_port}/index.html"  # The page's address.
+
+failed = []  # The checks that failed.
+
+
+def check(cond, label):  # Records one check and prints PASS or FAIL: did this work?
+    print(("PASS " if cond else "FAIL ") + label, flush=True)  # Show it straight away.
+    if not cond:  # It failed.
+        failed.append(label)  # Remember it for the end.
+
+
+def py_sim(body, holiday=None):  # What the real bot.py does with a pretend email, in the same shape as the page's simulate(): what would the bot answer?
+    text = bot.strip_quoted("\n" + body)  # Same steps as bot.handle: empty subject, a line break, the text.
+    lang = "sv" if bot.is_swedish(text) else "en"  # Reply language.
+    kind, topics = bot.classify(text)  # The decision.
+    if holiday is not None:  # She's away: same as bot.handle's holiday branch.
+        until = datetime.date.fromisoformat(holiday) if holiday else None  # Her return day, or none ("snart").
+        return {"kind": "holiday", "lang": lang, "ids": [], "reply": bot.holiday_reply(lang, until)}  # The away reply.
+    reply = bot.build_answer(topics, text, lang) if kind == "answer" else rules.HANDOFF_REPLY[lang] if kind == "handoff" else ""  # The reply text, if any.
+    return {"kind": kind, "lang": lang, "ids": [t["id"] for t in topics], "reply": reply}  # Everything the page also returns.
+
+
+SAMPLES = [  # Pretend customer emails the page and bot.py must treat identically.
+    "Hej! Vad kostar en klippning och kan jag boka tid hos Cintia?", "Hi, how much are tape extensions and where are you located?",  # Several questions, a stylist.
+    "Jag är missnöjd med min färgning och vill ha pengarna tillbaka", "Hej Latoya, jag vill boka en tid", "Hi Latoya! Do you sell gift cards?",  # Complaint, greeting with a name, unknown.
+    "I need to cancel my appointment tomorrow", "Är ni öppet på lördag?", "Kan jag omboka min tid hos Cintia?", "BOKA TID HOS ROSEMARY TACK",  # Cancel, hours, capitals.
+    "Hej Latoya och Rosemary! Kan jag boka?", "What a nice surprise, thanks!", "Priser?", "Vad kostar löshår? Och flätor?",  # Two names, "surprise" isn't "pris".
+    "Can I book with Rosemary next week? What does it cost?", "Ring mig gärna", "I want a refund", "Is there a human I can talk to?",  # English, hand-offs.
+    "Hej\n\nJag vill boka.\n\nDen 3 dec. 2026 skrev Latoya:\n> Vad kostar det?", "Thanks!\n\nOn Mon, Dec 1, 2026 at 10:00 Latoya wrote:\n> price list",  # Quoted old messages.
+    "> boka\n> priser\nHej, var ligger ni?", "Hej! Jag undrar om ni har kurser i hårförlängning", "I'd like to take a training class",  # Quoted lines, courses.
+    "Where are you? Need directions.", "Hello, what time do you open on Sunday?", "hej hej", "", "🙂🙂 boka 🙂", "Adress: ?",  # Address, hours, empty, emoji.
+    "Jag vill avboka min bokning", "Har ni lediga tider hos Latoya i morgon?", "can i book an appointment with cintia please", "Kostnad för tape extensions?",  # Cancel, stylists.
+    "-----Original Message-----\nboka", "Hej!\n-----Ursprungligt meddelande-----\nVad kostar det?", "Hejsan, finns det en chef jag kan prata med?",  # Forwarded mail, manager.
+    "booking@example.com wrote about prices", "Pris: 500kr? Bokning via Bokadirekt?", "Jag är besviken på min klippning, kan jag boka om?",  # Addresses, complaint wins.
+    "  BOKNING  \r\n  hos cintia  ", "I want to reschedule and also ask about prices", "Hur hittar jag till er?", "Can you do braids?",  # Spaces, Windows line breaks.
+    "Är du ansvarig för salongen?", "Hej, kan jag få en tid hos Rosemary nästa vecka?", "Hi!! I wanna book!!!",  # Owner question, booking.
+    "Kan jag boka färgning?", "Kan jag boka färgning? Jag har långt hår", "Hi, I'd like to book box braids, small ones please", "Big box braids please, can I book?",  # Service links: lengths and sizes.
+    "Kan jag boka klippning för mitt barn?", "Can I book a children's haircut?", "Vad kostar tape extensions?", "Hej, jag vill boka hårförlängning",  # Children's cut, extensions.
+    "Kan jag boka färgning hos Cintia?", "Jag vill avboka min färgning", "How long does colouring take? I want to book", "Vad kostar en färgning?",  # Stylist wins, cancel, "how long".
+    "Boka färga ögonbrynen", "Har ni öppet på lördag för slingor? Jag har kort hår", "Kan jag boka olaplex för långt hår och korta?", "Säljer ni presentkort? Vill boka",  # Eyebrows, added link, "presentkort".
+    "Vill boka uppsättning till studentbalen", "Boka konsultation om hårförlängning", "Färgning: min dotter har kort hår och jag har långt hår, boka?",  # Updo, consultation, two lengths.
+]  # End of the samples.
+
+PW = sync_playwright().start()  # Start Playwright.
+
+
+def run(viewport, mobile, reduced=False):  # Opens the page in a fresh browser: phone or computer size, with or without "less motion": how is each run set up?
+    browser = PW.chromium.launch()  # A new Chromium.
+    ctx = browser.new_context(viewport=viewport, is_mobile=mobile, has_touch=mobile, device_scale_factor=2 if mobile else 1, bypass_csp=True, reduced_motion="reduce" if reduced else "no-preference")  # Screen size, touch, sharpness; CSP bypassed so axe can be injected.
+    page = ctx.new_page()  # A tab.
+    errors = []  # Script errors seen on the page.
+    page.on("pageerror", lambda e: errors.append(str(e)))  # Uncaught errors.
+    page.on("console", lambda m: m.type == "error" and "status of 40" not in m.text and errors.append(m.text))  # Console errors, except the expected 401/404/409 answers.
+    page.route("https://api.github.com/**", handle)  # Every GitHub request goes to the fake.
+    page.goto(URL)  # Open the page.
+    return browser, page, errors  # Hand them back.
+
+
+axe_findings = {}  # Accessibility problems per screen.
+EMOJI = re.compile(r"[🌀-🫿☀-➿←-⇿‹›✓✕️]")  # Emoji and symbol characters the page must not show: are there any?
+emoji_found = []  # Screens that showed one.
+
+
+def axe(page, where):  # Runs axe (WCAG A/AA and best practice) on the current screen and looks for emoji: is this screen accessible?
+    found = EMOJI.findall(page.evaluate("document.body.innerText + [...document.querySelectorAll('[aria-label]')].map(n => n.getAttribute('aria-label')).join(' ')"))  # Visible text and screen-reader labels.
+    if found:  # Any emoji or symbol.
+        emoji_found.append(f"{where}: {found}")  # Remember where.
+    page.evaluate("() => Promise.all(document.getAnimations().map(a => a.finished))")  # Let fade-ins finish first, so colours are final.
+    if not page.evaluate("typeof axe !== 'undefined'"):  # axe not on this page yet.
+        page.add_script_tag(content=AXE)  # Inject it.
+    res = page.evaluate("async () => { const r = await axe.run(document, { runOnly: ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'best-practice'] }); return r.violations.map(v => v.id + ' (' + v.impact + '): ' + v.nodes.slice(0, 2).map(n => n.target.join(' ')).join(' | ')); }")  # Run it; one line per problem.
+    if res:  # Problems found.
+        axe_findings[where] = res  # Remember them.
+
+
+overflow = []  # Screens wider than the phone.
+
+
+def fits(page, where, width=375):  # Checks nothing sticks out sideways: does the screen fit the phone?
+    w = page.evaluate("[document.documentElement.scrollWidth, innerWidth]")  # Content width and window width.
+    if w[0] > width or w[1] != width:  # Too wide.
+        overflow.append(f"{where}: {w}")  # Remember where.
+
+
+def rows(page):  # The question rows on the start page.
+    return page.locator("a.row")  # Every row link.
+
+
+def open_topic(page, name):  # Taps the question with this exact name and waits for it to open.
+    page.locator("a.row", has=page.locator(".row-title", has_text=re.compile("^" + name + "$"))).click()  # Tap its row.
+    page.wait_for_selector(".detail-title")  # Wait for the question screen.
+
+
+def btn(page, name):  # The button with exactly this name.
+    return page.get_by_role("button", name=name, exact=True)  # Found the way a screen reader would.
+
+
+def lnk(page, name):  # The link with exactly this name.
+    return page.get_by_role("link", name=name, exact=True)  # Found the way a screen reader would.
+
+
+def toast(page, want):  # Waits for the green pop-up and returns its text: did it say "Sparat!"?
+    page.wait_for_selector("#toast:not([hidden])")  # It appears.
+    try:  # Give it a moment to show the expected words.
+        page.wait_for_function("w => document.querySelector('#toast').textContent === w", arg=want, timeout=5000)  # Up to 5 seconds.
+    except Exception:  # Never got there.
+        pass  # The check below reports what it did say.
+    return page.inner_text("#toast")  # Its text.
+
+
+def test_ask(page, text):  # Types a pretend email into "Testa boten" and returns the result: what does the test box show?
+    page.fill("#test-input", text)  # Type it.
+    btn(page, "Testa").click()  # Tap Testa.
+    page.wait_for_function("() => !document.querySelector('.typing')", timeout=5000)  # Wait for the "writing" dots to go.
+    return page.inner_text(".test-result")  # The result text.
+
+
+def settings():  # The fake repo's settings.json right now.
+    return json.loads(files["settings.json"]["text"])  # As Python data.
+
+
+def opt(page, name):  # The draft/send option with this title.
+    return page.locator(".mode-option", has=page.locator(".mode-title", has_text=name))  # Found by its words.
+
+
+def compare_all(page, holiday=None):  # Runs every sample through the page and bot.py: how many differ?
+    mismatch = 0  # Differences so far.
+    for sample in SAMPLES:  # Each pretend email.
+        js = page.evaluate("b => { const r = simulate(b); return {kind: r.kind, lang: r.lang, ids: r.topics.map(t => t.id), reply: r.reply}; }", sample)  # The page's answer.
+        if js != py_sim(sample, holiday):  # Not identical to the bot.
+            mismatch += 1  # Count it.
+            print("   MISMATCH:", repr(sample))  # Show which.
+    return mismatch  # The count.
+
+
+def login(page):  # Logs in with the right key and waits for the start page.
+    page.fill("#token-input", "good-token")  # The key.
+    btn(page, "Logga in").click()  # Log in.
+    page.wait_for_selector("a.row")  # The start page.
+
+
+SHOT = OUT_DIR  # Where screenshots go.
+
+# ---------- Phone: login ----------
+browser, page, errors = run({"width": 375, "height": 812}, True)  # An iPhone-sized phone.
+check(page.is_visible("#token-input") and not page.is_visible("#footer"), "login shown first, no bottom links")  # Login first.
+axe(page, "login")  # Accessible?
+page.screenshot(path=f"{SHOT}/phone_0_login.png")  # Picture.
+fits(page, "login")  # Fits?
+btn(page, "Logga in").click()  # Log in with an empty box.
+check("Rutan är tom" in page.inner_text("#app") and page.evaluate("document.activeElement.classList.contains('error')"), "empty key: explains what to do, focus on the message")  # Explained.
+page.fill("#token-input", "wrong")  # A wrong key.
+btn(page, "Logga in").click()  # Try it.
+page.wait_for_function("() => document.querySelector('#app').innerText.includes('Be Austin om en ny nyckel')", timeout=5000)  # Wait for the message.
+check("Be Austin om en ny nyckel" in page.inner_text("#app"), "wrong key: Swedish message")  # Explained in Swedish.
+login(page)  # The right key.
+check(rows(page).count() == N, f"{N} question rows on start page")  # Every question listed.
+check(page.inner_text("a.row >> nth=0").replace("\n", " ").startswith("Bokning skickar bokningslänken") and page.locator("a.row >> nth=0").locator("svg.icon").count() == 2, "row: line icon, name, summary, thin arrow")  # Row layout.
+check(page.get_attribute("a.row >> nth=0", "href") == "#fraga/booking", "rows are real links with their own address")  # Real links.
+check(page.evaluate("[...document.querySelectorAll('.row-icon, .row-chevron')].every(n => n.getAttribute('aria-hidden') === 'true')"), "decorative pictures hidden from screen readers")  # Icons hidden.
+
+# ---------- Draft/send switch ----------
+check(page.locator("main section").nth(0).locator("h2").inner_text() == "Ledighet" and page.locator("main section").nth(1).locator("h2").inner_text() == "Hur boten svarar", "holiday switch first, draft/send switch second on the start page")  # Order.
+check(opt(page, "Boten skriver utkast").get_attribute("aria-pressed") == "true" and opt(page, "Boten skickar svar själv").get_attribute("aria-pressed") == "false" and "På nu" in opt(page, "Boten skriver utkast").inner_text(), "switch shows drafts is on now")  # Starts on drafts.
+check(min(page.evaluate("[...document.querySelectorAll('.mode-option')].map(b => b.getBoundingClientRect().height)")) >= 80, "switch options are big (80px+)")  # Big targets.
+n0 = repo["n"]  # Saves so far.
+opt(page, "Boten skickar svar själv").click()  # Tap "send".
+check("utan att du läser dem först" in page.inner_text(".confirm") and "aldrig automatiskt" in page.inner_text(".confirm") and page.evaluate("document.activeElement.className") == "confirm-question", "turning on sending asks first, says complaints stay safe, focus on the question")  # Asks first.
+check(repo["n"] == n0 and settings()["mode"] == "draft", "nothing saved before she confirms")  # Nothing saved yet.
+axe(page, "send confirm")  # Accessible?
+page.screenshot(path=f"{SHOT}/phone_7_send_confirm.png")  # Picture.
+fits(page, "send confirm")  # Fits?
+btn(page, "Avbryt").click()  # Cancel.
+check(page.locator(".confirm").count() == 0 and settings()["mode"] == "draft" and repo["n"] == n0, "Avbryt: nothing changes")  # Nothing changed.
+opt(page, "Boten skickar svar själv").click()  # Tap "send" again.
+btn(page, "Ja, skicka själv").click()  # Confirm.
+page.wait_for_selector("#mode-saved.good")  # The green line.
+check(page.inner_text("#mode-saved") == "Boten skickar nu svar själv" and page.locator("#toast:not([hidden])").count() == 0, "green 'Boten skickar nu svar själv' right under the switch, nothing covering it")  # Confirmed in place.
+check(settings()["mode"] == "send" and settings()["holiday"] == {"on": False, "until": ""} and settings()["summary"]["on"] is True and repo["commits"][-1] == "Läge: boten skickar svar själv", "settings.json saved as send with a clear note, holiday and summary kept")  # Saved right.
+check(opt(page, "Boten skickar svar själv").get_attribute("aria-pressed") == "true" and "På nu" in opt(page, "Boten skickar svar själv").inner_text(), "switch now shows sending is on")  # Switch moved.
+page.screenshot(path=f"{SHOT}/phone_8_send_on.png")  # Picture.
+fits(page, "send on")  # Fits?
+check("skickas direkt" in test_ask(page, "Vad kostar en klippning?"), "test box says the answer is sent straight away in send mode")  # Test box knows the mode.
+check("aldrig på själv" in test_ask(page, "Jag är missnöjd och vill prata med chefen"), "test box: complaints are never answered automatically")  # Complaints safe.
+n1 = repo["n"]  # Saves so far.
+opt(page, "Boten skriver utkast").click()  # Back to drafts.
+page.wait_for_function("() => document.querySelector('#mode-saved')?.textContent === 'Boten skriver nu utkast'", timeout=5000)  # Wait for the new green line.
+check(page.locator(".confirm").count() == 0 and page.inner_text("#mode-saved") == "Boten skriver nu utkast" and settings()["mode"] == "draft" and "summary" in settings() and repo["n"] == n1 + 1, "back to drafts: no question, saved at once")  # No question.
+check("hamnar i Utkast" in test_ask(page, "Vad kostar en klippning?"), "test box says the answer goes to Drafts in draft mode")  # Test box knows.
+repo["mode"] = "conflict"  # Pretend someone else saves first.
+opt(page, "Boten skickar svar själv").click()  # Try "send".
+btn(page, "Ja, skicka själv").click()  # Confirm.
+page.wait_for_selector(".error")  # The problem message.
+check("Läget ändrades på ett annat ställe" in page.inner_text(".error") and settings()["mode"] == "draft" and opt(page, "Boten skriver utkast").get_attribute("aria-pressed") == "true", "conflict: clear message, mode unchanged")  # Nothing overwritten.
+repo["mode"] = "ok"  # Normal again.
+page.reload()  # Reload the page.
+page.wait_for_selector("a.row")  # Start page.
+check(page.locator(".error").count() == 0, "message gone after reload")  # Clean.
+
+# ---------- Holiday switch ----------
+today = datetime.date.today()  # Today.
+
+
+def iso(day):  # A date as "2026-12-27".
+    return day.isoformat()  # As text.
+
+
+def hol():  # The holiday part of the fake settings.json.
+    return settings()["holiday"]  # E.g. {"on": true, "until": "2026-12-15"}.
+
+
+holiday_option = page.locator(".mode-option.holiday-open")  # The big "Jag är ledig" option.
+check(holiday_option.is_visible() and page.locator(".holiday-status").count() == 0 and page.locator("#holiday-date").count() == 0, "holiday off: one big 'Jag är ledig' option, no date box yet")  # Off at first.
+check(holiday_option.bounding_box()["height"] >= 80, "holiday option is big (80px+)")  # Big target.
+n0 = repo["n"]  # Saves so far.
+holiday_option.click()  # Tap it.
+check(page.evaluate("document.activeElement.className") == "holiday-form" and page.evaluate("document.activeElement.getAttribute('aria-labelledby')") == "holiday-date-label" and page.get_attribute("#holiday-date", "type") == "date" and page.get_attribute("#holiday-date", "min") == iso(today + datetime.timedelta(days=1)), "tapping it opens a calendar date box (phone: focus on the box, no picker popping up), tomorrow at the earliest")  # Date box.
+check(page.locator("label[for=holiday-date]").inner_text() == "Vilken dag är du tillbaka?" and repo["n"] == n0, "date box asks 'Vilken dag är du tillbaka?', nothing saved yet")  # The question.
+axe(page, "holiday form")  # Accessible?
+page.screenshot(path=f"{SHOT}/phone_9_holiday_form.png")  # Picture.
+fits(page, "holiday form")  # Fits?
+btn(page, "Avbryt").click()  # Cancel.
+check(page.locator("#holiday-date").count() == 0 and "holiday-open" in page.evaluate("document.activeElement.className") and repo["n"] == n0 and hol()["on"] is False, "Avbryt: box closes, focus back on the option, nothing saved")  # Nothing changed.
+holiday_option.click()  # Open again.
+page.fill("#holiday-date", iso(today))  # Today as return day.
+btn(page, "Slå på ledigt").click()  # Try it.
+check("Välj en dag efter i dag" in page.inner_text(".holiday-form .error") and page.evaluate("document.activeElement.id") == "holiday-date-error" and page.get_attribute("#holiday-date", "aria-invalid") == "true" and repo["n"] == n0, "today as return day: explained, focus on the message, nothing saved")  # Refused.
+page.fill("#holiday-date", iso(today + datetime.timedelta(days=800)))  # Years ahead.
+btn(page, "Slå på ledigt").click()  # Try it.
+check("inom ett år" in page.inner_text(".holiday-form .error") and repo["n"] == n0, "return day years ahead: asks to check the year")  # Refused.
+back = today + datetime.timedelta(days=10)  # A sensible return day.
+page.fill("#holiday-date", iso(back))  # Pick it.
+btn(page, "Slå på ledigt").click()  # Turn on.
+page.wait_for_selector("#holiday-saved.good")  # The green line.
+sv_date = bot.holiday_date_text(back, "sv")  # The bot's own words for that day.
+check(hol() == {"on": True, "until": iso(back)} and settings()["mode"] == "draft" and settings()["summary"]["on"] is True, "holiday saved to settings.json, mode and summary kept")  # Saved right.
+check(repo["commits"][-1] == "Ledig, tillbaka " + sv_date, f"clear save note 'Ledig, tillbaka {sv_date}'")  # Clear note.
+settings_check = os.path.join(OUT_DIR, "settings_check.json")  # A copy of the saved settings for bot.py.
+with open(settings_check, "w", encoding="utf-8") as out:  # Write it.
+    out.write(files["settings.json"]["text"])  # The saved text.
+check(bot.read_settings(settings_check, today)["holiday"] == {"until": back}, "bot.py reads the saved holiday as on, back on that day")  # The bot agrees.
+status = page.inner_text(".holiday-status")  # The status box.
+check("Du är ledig" in status and "Tillbaka " + sv_date in status and "På nu" in status and page.locator(".holiday-status").evaluate("n => n.tagName") == "DIV", "switch shows 'Du är ledig', the return day and 'På nu' (a status, not a button)")  # Status.
+check(page.inner_text("#holiday-saved") == "Du är ledig nu. Kunderna får frånvarosvaret." and page.evaluate("document.activeElement.id") == "holiday-saved", "green line under the switch, focus on it")  # Confirmed.
+prev = page.inner_text(".holiday-preview")  # The away reply preview.
+check("Latoya är ledig och är tillbaka " + sv_date in prev and "Bokningssidan" in prev and "https://" not in prev and "will be back" in prev, "away reply shown as the bot's bubble, both languages, named booking link")  # Preview.
+check("flaggas" in page.inner_text("#app") and btn(page, "Jag är tillbaka nu").is_visible() and btn(page, "Ändra dagen").is_visible(), "says everything is flagged; 'Jag är tillbaka nu' and 'Ändra dagen' shown")  # Buttons.
+axe(page, "holiday on")  # Accessible?
+page.screenshot(path=f"{SHOT}/phone_10_holiday_on.png", full_page=True)  # Picture.
+fits(page, "holiday on")  # Fits?
+r = test_ask(page, "Vad kostar en klippning?")  # Test while away.
+check("Latoya är ledig" in r and "hamnar i Utkast" in r and "flaggas" in r, "test box while away: away reply, goes to Drafts, flagged")  # Away reply.
+check("klagomål" in test_ask(page, "Jag är missnöjd och vill prata med chefen"), "test box while away: complaint only a draft")  # Complaints safe.
+check(compare_all(page, iso(back)) == 0, f"away reply matches bot.py exactly on all {len(SAMPLES)} sample emails")  # Same as the bot.
+btn(page, "Ändra dagen").click()  # Change the day.
+check(page.input_value("#holiday-date") == iso(back) and btn(page, "Spara dagen").is_visible(), "'Ändra dagen' opens the box with the current day filled in")  # Prefilled.
+next_year = datetime.date(today.year + 1, 1, 5)  # A day next year.
+page.fill("#holiday-date", iso(next_year))  # Pick it.
+btn(page, "Spara dagen").click()  # Save.
+page.wait_for_function("() => document.querySelector('#holiday-saved')?.textContent === 'Den nya dagen är sparad.'", timeout=5000)  # Wait for the new green line.
+ny_sv = bot.holiday_date_text(next_year, "sv")  # The bot's words, with the year.
+check(hol()["until"] == iso(next_year) and ny_sv.endswith(str(next_year.year)) and "Tillbaka " + ny_sv in page.inner_text(".holiday-status"), f"new day saved; next year's date says the year ({ny_sv})")  # Year shown.
+check(page.evaluate("b => simulate(b).reply", "Hi, can I book?") == bot.holiday_reply("en", next_year), "English away reply with a year matches bot.py")  # Same as the bot.
+btn(page, "Ändra dagen").click()  # Change again.
+page.fill("#holiday-date", "")  # No day.
+btn(page, "Spara dagen").click()  # Save.
+page.wait_for_function("() => document.querySelector('.holiday-status')?.textContent.includes('snart')", timeout=5000)  # Wait for "snart".
+check(hol() == {"on": True, "until": ""} and "Tillbaka snart" in page.inner_text(".holiday-status") and repo["commits"][-1] == "Ledig, tillbaka snart", "empty day allowed: 'Tillbaka snart'")  # Allowed.
+check(page.evaluate("b => simulate(b).reply", "Hej, kan jag boka?") == bot.holiday_reply("sv", None), "'snart' away reply matches bot.py")  # Same as the bot.
+n2 = repo["n"]  # Saves so far.
+btn(page, "Jag är tillbaka nu").click()  # Back from holiday.
+page.wait_for_function("() => document.querySelector('#holiday-saved')?.textContent.startsWith('Välkommen')", timeout=5000)  # Wait for "Välkommen tillbaka".
+check(hol() == {"on": False, "until": ""} and repo["n"] == n2 + 1 and repo["commits"][-1] == "Tillbaka från ledigheten", "'Jag är tillbaka nu': off at once, no question, welcome back")  # Off.
+check(holiday_option.is_visible() and "hamnar i Utkast" in test_ask(page, "Vad kostar en klippning?") and "Latoya är ledig" not in page.inner_text(".test-result"), "after coming back: normal answers again")  # Normal again.
+files["settings.json"]["text"] = json.dumps({**settings(), "holiday": {"on": True, "until": iso(today - datetime.timedelta(days=1))}})  # A holiday whose return day has passed.
+page.reload()  # Reload.
+page.wait_for_selector("a.row")  # Start page.
+check(holiday_option.is_visible() and page.locator(".holiday-status").count() == 0, "return day passed: shown as working, like the bot")  # Over.
+files["settings.json"]["text"] = json.dumps({**settings(), "holiday": {"on": True, "until": iso(today)}})  # Return day is today.
+page.reload()  # Reload.
+page.wait_for_selector("a.row")  # Start page.
+check(page.locator(".holiday-status").count() == 0, "return day is today: working again")  # Over.
+repo["mode"] = "conflict"  # Pretend someone else saves first.
+holiday_option.click()  # Open the box.
+page.fill("#holiday-date", iso(back))  # Pick a day.
+btn(page, "Slå på ledigt").click()  # Try to save.
+page.wait_for_selector(".error")  # The problem message.
+check("Ledigheten ändrades på ett annat ställe" in page.inner_text(".error") and hol()["until"] == iso(today), "holiday conflict: clear message, nothing overwritten")  # Nothing overwritten.
+repo["mode"] = "ok"  # Normal again.
+files["settings.json"]["text"] = json.dumps({**settings(), "holiday": {"on": False, "until": ""}})  # Holiday off for the rest.
+page.reload()  # Reload.
+page.wait_for_selector("a.row")  # Start page.
+
+# ---------- Test box: same as bot.py ----------
+check(compare_all(page) == 0, f"test box matches bot.py exactly on all {len(SAMPLES)} sample emails")  # Same as the bot.
+check(page.evaluate("parseFloat(getComputedStyle(document.body).fontSize)") >= 18, "base text >= 18px")  # Big text.
+check(page.evaluate("getComputedStyle(document.body).fontFamily").startswith('"Atkinson Hyperlegible Next"') and page.evaluate("document.fonts.check('19px \"Atkinson Hyperlegible Next\"')"), "easy-to-read font loaded from the page itself")  # The font.
+sizes = page.evaluate("[...document.querySelectorAll('.btn, a.row, .text-button')].filter(b => b.offsetParent).map(b => Math.round(b.getBoundingClientRect().height))")  # Heights of every visible button and row.
+check(min(sizes) >= 48, f"every button and row >= 48px tall (smallest {min(sizes)}px)")  # Big targets.
+check(page.evaluate("Math.min(...[...document.querySelectorAll('.help-button')].map(b => b.getBoundingClientRect().height))") >= 44, "'?' buttons >= 44px")  # Help buttons too.
+n_before_tests = repo["n"]  # Saves before testing.
+btn(page, "Testa").click()  # Test with an empty box.
+check("Rutan är tom" in page.inner_text(".test-result"), "empty test explains what to do")  # Explained.
+page.fill("#test-input", "Hej! Vad kostar en klippning och kan jag boka tid hos Cintia?")  # A real question.
+btn(page, "Testa").click()  # Test.
+check(page.locator(".typing").count() == 1, "'bot is writing' dots show first")  # Dots.
+page.wait_for_selector(".bubble-bot")  # The answer.
+res = page.inner_text(".test-result")  # Its text.
+check("Kunden" in res and "Boten svarar" in res and "Bokning" in res and "Priser" in res and "Cintias bokningssida" in res and "Prislistan" in res and page.locator(".bubble-bot a.link-button svg.icon").count() >= 2 and "https://" not in res, "test shows a conversation with named links, no raw addresses")  # Conversation.
+check("Inget skickades" in res, "test says nothing was sent")  # Reassurance.
+r = test_ask(page, "Hej! Kan jag boka box braids, stora?")  # A named service.
+check("Boka Boxbraid stor" in r and "”Boxbraid stor”" in r and "https://" not in r and page.get_attribute(".bubble-bot a.link-button >> nth=0", "href").endswith("boxbraid-stor-3143486?ss=3143486"), "test box: a named service gets its own booking link, shown as 'Boka Boxbraid stor'")  # Service link.
+r = test_ask(page, "Kan jag boka färgning?")  # A service with lengths, no length given.
+check("Boka Färgning (mellankort)" in r and "flera längder" in r and "Bokningssidan" in r, "test box: guessed length also offers the general booking page")  # Note with general page.
+check("Bokningssidan" in test_ask(page, "Hej, jag vill boka en tid") and "Boka " not in page.inner_text(".bubble-bot"), "test box: no service named, general booking page")  # Fallback.
+axe(page, "start page with test")  # Accessible?
+page.screenshot(path=f"{SHOT}/phone_1_start_test.png", full_page=True)  # Picture.
+fits(page, "start")  # Fits?
+check("klagomål" in test_ask(page, "I want to speak to the manager, I want a refund"), "test: complaint shows hand-off")  # Hand-off.
+check("känner inte igen" in test_ask(page, "Säljer ni presentkort?"), "test: unknown question explained")  # Unknown.
+check(repo["n"] == n_before_tests, "testing saved nothing")  # Nothing saved.
+page.locator(".help-button").first.click()  # Tap the first "?".
+check(page.locator(".help-text").first.is_visible() and page.get_attribute(".help-button >> nth=0", "aria-expanded") == "true", "'?' unfolds help and tells screen readers")  # Help opens.
+
+# ---------- One question ----------
+open_topic(page, "Priser")  # Open "Priser".
+check(page.evaluate("location.hash") == "#fraga/prices", "question screen has its own address")  # Own address.
+det = page.inner_text("#app")  # Its text.
+check("När kunden skriver…" in det and "…svarar boten:" in det and "Prislistan" in det and "https://" not in det, "question: plain words, link as named link")  # Plain words.
+check("You can find" not in det, "English hidden by default")  # English folded.
+btn(page, "Visa engelska svaret").click()  # Unfold English.
+check("You can find all our prices" in page.inner_text("#app") and btn(page, "Dölj engelska svaret").get_attribute("aria-expanded") == "true", "English unfolds on tap")  # Shown.
+axe(page, "question")  # Accessible?
+page.screenshot(path=f"{SHOT}/phone_2_question.png", full_page=True)  # Picture.
+fits(page, "question")  # Fits?
+page.go_back()  # Phone back button.
+page.wait_for_selector("a.row")  # Start page.
+check(rows(page).count() == N, "phone back button returns to list")  # Back works.
+open_topic(page, "Priser")  # Open it again.
+check(page.inner_text(".detail-title h2") == "Priser", "tapping the same question again after going back opens it")  # Opens.
+n = page.evaluate("history.length")  # Browser history length.
+lnk(page, "Alla frågor").click()  # "Alla frågor".
+page.wait_for_selector("a.row")  # Start page.
+check(page.evaluate("history.length") == n and page.evaluate("location.hash") in ("", "#"), "'Alla frågor' steps back instead of piling up screens")  # No pile-up.
+
+# ---------- Editing ----------
+open_topic(page, "Priser")  # Open "Priser".
+lnk(page, "Ändra svaret").click()  # Edit.
+page.wait_for_selector(".steps")  # The editor.
+check(page.evaluate("location.hash") == "#andra/prices" and "Steg 1 av 4" in page.inner_text("#app") and page.input_value("#edit-title") == "Priser", "edit opens at step 1 of 4 with its own address")  # Step 1.
+bar = page.locator(".save-bar .btn-save").bounding_box()  # The Spara bar.
+check(bar and bar["y"] + bar["height"] >= 812 - 40 and bar["height"] >= 56, "green Spara pinned to bottom")  # At the bottom.
+fits(page, "edit step 1")  # Fits?
+axe(page, "edit step 1")  # Accessible?
+btn(page, "Nästa").click()  # Step 2.
+check(page.evaluate("document.activeElement.tagName") not in ("INPUT", "TEXTAREA"), "changing step doesn't pop up the keyboard")  # No keyboard.
+page.fill("#edit-word", "tack")  # An everyday word.
+btn(page, "Lägg till").click()  # Add it.
+check("nästan alla mejl" in page.inner_text(".error") and page.evaluate("document.activeElement.classList.contains('error')"), "blocked word explained, focus moves to the message")  # Refused.
+page.fill("#edit-word", "vad kostar, prislapp")  # Two good words.
+page.press("#edit-word", "Enter")  # Add with Enter.
+check(page.locator(".chip", has_text="prislapp").count() == 1 and page.locator(".error").count() == 0, "words added as bubbles")  # Added.
+page.locator(".chip", has_text="prislapp").locator(".chip-remove").click()  # Remove one.
+check(page.locator(".chip", has_text="prislapp").count() == 0, "the cross removes a word")  # Removed.
+axe(page, "edit step 2")  # Accessible?
+page.screenshot(path=f"{SHOT}/phone_3_edit_words.png")  # Picture.
+fits(page, "edit step 2")  # Fits?
+btn(page, "Nästa").click()  # Step 3.
+val = page.input_value("#edit-sv")  # The Swedish reply box.
+check("[Prislistan]" in val and "https://" not in val, "edit box shows [Prislistan], not the address")  # Tags, not addresses.
+check(page.evaluate("document.getElementById('edit-sv').getAttribute('aria-labelledby')") and page.locator("h2", has_text="…svarar boten:").is_visible(), "reply box labelled by its heading, shown once")  # Labelled.
+page.fill("#edit-sv", "Våra priser hittar du här:")  # New text.
+btn(page, "Prislistan").click()  # Insert a link.
+check(page.input_value("#edit-sv") == "Våra priser hittar du här: [Prislistan]", "link button inserts a tag")  # Tag inserted.
+axe(page, "edit step 3")  # Accessible?
+page.screenshot(path=f"{SHOT}/phone_4_edit_reply.png")  # Picture.
+fits(page, "edit step 3")  # Fits?
+page.click(".btn-save")  # Save.
+check(toast(page, "Sparat!") == "Sparat!", "big 'Sparat!' after saving")  # Pop-up.
+page.wait_for_timeout(300)  # Let the save finish.
+saved = [t for t in json.loads(files["answers.json"]["text"])["topics"] if t["id"] == "prices"][0]  # The saved question.
+check(saved["icon"] == "tag", "old emoji picture saved back as the line icon 'tag'")  # Icon tidied.
+check(saved["answer"]["sv"] == "Våra priser hittar du här: https://latoya.se/priser/" and "vad kostar" in saved["keywords"] and repo["commits"][-1] == "Ändrat svar: Priser", "saved file has the real address and a clear note")  # Saved right.
+check(page.evaluate("location.hash") == "#fraga/prices" and page.evaluate("scrollY") == 0 and "Våra priser" in page.inner_text("#app"), "after save: back on the question, at the top")  # Back on the question.
+page.screenshot(path=f"{SHOT}/phone_5_saved.png")  # Picture.
+fits(page, "saved")  # Fits?
+page.go_back()  # Phone back button.
+page.wait_for_selector("a.row")  # Start page.
+check(page.evaluate("location.hash") in ("", "#"), "back after saving goes to the list (no repeated screens)")  # No repeats.
+
+# ---------- A new question ----------
+lnk(page, "Lägg till en ny fråga").click()  # Add a question.
+page.wait_for_selector(".steps")  # The editor.
+fits(page, "new step 1")  # Fits?
+page.click(".btn-save")  # Save with nothing filled in.
+check("Steg 1 av 4" in page.inner_text("#app") and "behöver ett namn" in page.inner_text(".error"), "no name: stays on step 1, explains")  # Needs a name.
+page.fill("#edit-title", "Presentkort")  # A name.
+btn(page, "Present").click()  # An icon.
+page.fill("#edit-summary", "berättar om presentkort")  # A summary.
+check(page.get_attribute(".icon-option[aria-label=Present]", "aria-pressed") == "true" and page.locator(".icon-option").count() == 12, "chosen picture is marked")  # Icon chosen.
+page.click(".btn-save")  # Save.
+check("Steg 2 av 4" in page.inner_text("#app"), "missing words: jumps to step 2")  # Needs words.
+page.fill("#edit-word", "presentkort, gift card")  # Words.
+btn(page, "Lägg till").click()  # Add them.
+page.click(".btn-save")  # Save.
+check("Steg 3 av 4" in page.inner_text("#app"), "missing Swedish: jumps to step 3")  # Needs Swedish.
+page.fill("#edit-sv", "Ja, vi säljer presentkort i salongen. [Prislista")  # A broken link tag.
+page.click(".btn-save")  # Save.
+check("trasig" in page.inner_text(".error"), "broken link tag caught")  # Caught.
+page.fill("#edit-sv", "Ja, vi säljer presentkort i salongen. Boka gärna på [Bokningssidan].")  # Good Swedish.
+page.click(".btn-save")  # Save.
+check("Steg 4 av 4" in page.inner_text("#app") and "engelska svaret är tomt" in page.inner_text(".error"), "missing English: jumps to step 4")  # Needs English.
+fits(page, "new step 4")  # Fits?
+page.fill("#edit-en", "Yes, we sell gift cards in the salon.")  # English.
+page.click(".btn-save")  # Save.
+check(toast(page, "Sparat!") == "Sparat!", "new question saved")  # Saved.
+new = json.loads(files["answers.json"]["text"])["topics"][-1]  # The new question.
+check(new["icon"] == "gift" and new["answer"]["sv"].endswith("https://www.bokadirekt.se/places/latoya-har-skonhet-59717.") and repo["commits"][-1] == "Ny fråga: Presentkort", "new question stored with picture and real link")  # Stored right.
+page.wait_for_selector(".detail-title")  # The question screen.
+lnk(page, "Alla frågor").click()  # Back to the list.
+page.wait_for_selector("a.row")  # Start page.
+check(rows(page).count() == N + 1, "one more row after adding")  # One more.
+check("Presentkort" in test_ask(page, "Hej! Säljer ni presentkort?"), "test box uses the new question straight away")  # Used at once.
+
+# ---------- Leaving without saving ----------
+open_topic(page, "Adress")  # Open "Adress".
+lnk(page, "Ändra svaret").click()  # Edit.
+page.wait_for_selector(".steps")  # The editor.
+page.fill("#edit-title", "Adress ÄNDRAD")  # Change the name.
+btn(page, "Avbryt utan att spara").click()  # Cancel.
+check("Vill du sluta utan att spara" in page.inner_text("#app"), "cancel with changes asks first")  # Asks.
+btn(page, "Nej, fortsätt ändra").click()  # Keep editing.
+check(page.input_value("#edit-title") == "Adress ÄNDRAD", "'Nej' keeps her typing")  # Kept.
+page.go_back()  # Phone back button.
+page.wait_for_timeout(200)  # A moment.
+check("Vill du sluta utan att spara" in page.inner_text("#app"), "phone back button while editing asks first")  # Asks too.
+btn(page, "Ja, sluta utan att spara").click()  # Leave.
+page.wait_for_selector(".detail-title")  # The question screen.
+check(page.inner_text(".detail-title h2") == "Adress" and "ÄNDRAD" not in files["answers.json"]["text"], "discarded changes not saved")  # Nothing saved.
+
+# ---------- Conflict while editing ----------
+repo["mode"] = "conflict"  # Pretend someone else saves first.
+lnk(page, "Ändra svaret").click()  # Edit.
+page.wait_for_selector(".steps")  # The editor.
+btn(page, "Nästa").click()  # Step 2.
+btn(page, "Nästa").click()  # Step 3.
+page.fill("#edit-sv", "Ny adresstext")  # New text.
+page.click(".btn-save")  # Save.
+page.wait_for_selector(".error")  # The problem message.
+check("ändrades på ett annat ställe" in page.inner_text(".error") and page.input_value("#edit-sv") == "Ny adresstext" and "Ny adresstext" not in files["answers.json"]["text"] and page.inner_text(".btn-save") == "Spara", "conflict: clear message, typing kept, nothing overwritten, button reset")  # Safe.
+repo["mode"] = "ok"  # Normal again.
+btn(page, "Avbryt utan att spara").click()  # Cancel.
+btn(page, "Ja, sluta utan att spara").click()  # Leave.
+page.wait_for_selector(".detail-title")  # The question screen.
+check("Davidshallsgatan" in page.inner_text("#app"), "failed edit undone")  # Old text back.
+
+# ---------- Deleting ----------
+lnk(page, "Alla frågor").click()  # Back to the list.
+page.wait_for_selector("a.row")  # Start page.
+open_topic(page, "Utbildning")  # Open "Utbildning".
+btn(page, "Ta bort frågan").click()  # Delete.
+check("Vill du ta bort" in page.inner_text("#app"), "delete asks first")  # Asks.
+axe(page, "delete confirm")  # Accessible?
+page.screenshot(path=f"{SHOT}/phone_6_delete_confirm.png")  # Picture.
+fits(page, "delete")  # Fits?
+btn(page, "Nej, behåll den").click()  # Keep it.
+check(btn(page, "Ta bort frågan").is_visible(), "'Nej' keeps it")  # Kept.
+btn(page, "Ta bort frågan").click()  # Delete again.
+btn(page, "Ja, ta bort").click()  # Confirm.
+check(toast(page, "Borttaget") == "Borttaget", "'Borttaget' after deleting")  # Pop-up.
+page.wait_for_selector("a.row")  # Start page.
+check(rows(page).count() == N and "Utbildning" not in files["answers.json"]["text"], "deleted and saved")  # Gone.
+
+# ---------- Whole-page checks ----------
+visible = page.inner_text("body").lower()  # Everything on screen, lowercase.
+check(not any(w in visible for w in ["github", "json", "token", "keyword", "commit", "api", "http"]), "no technical words on screen")  # Plain words only.
+check(not re.search(r'(?<![\w])"|\.\.\.', page.inner_text("body")), "proper quotation marks and … in the text")  # Typography.
+check(not overflow, "no phone screen wider than 375px" + ("" if not overflow else ": " + "; ".join(overflow)))  # Every screen fits.
+page.reload()  # Reload.
+page.wait_for_selector("a.row")  # Start page.
+page.keyboard.press("Tab")  # First Tab.
+check(page.evaluate("document.activeElement.className") == "skip-link" and page.locator(".skip-link").bounding_box()["y"] >= 0, "keyboard: first Tab shows 'Hoppa till innehållet'")  # Skip link.
+btn(page, "In English").click()  # English page.
+check("Questions the bot can answer" in page.inner_text("#app"), "English page option still works")  # English.
+btn(page, "På svenska").click()  # Back to Swedish.
+page.evaluate("localStorage.setItem('latoyaEditor.token', 'expired')")  # An expired key on the phone.
+page.reload()  # Reload.
+page.wait_for_selector(".error")  # The problem message.
+check("har gått ut" in page.inner_text("#app") and page.is_visible("#token-input"), "expired key: clear Swedish message, login shown")  # Explained.
+login(page)  # Log in again.
+btn(page, "Logga ut").click()  # Log out.
+page.reload()  # Reload.
+check(page.is_visible("#token-input"), "logout forgets the key")  # Forgotten.
+check(not errors, "no script errors" + ("" if not errors else ": " + "; ".join(errors)))  # No errors.
+check("fixed.json" not in "".join(repo["commits"]), "fixed.json never written")  # Read only.
+check(files["services.json"]["sha"] == "v0", "services.json never written")  # Read only.
+browser.close()  # Done with this browser.
+
+# ---------- Less motion ----------
+browser, page, errors = run({"width": 375, "height": 812}, True, reduced=True)  # A phone asking for less motion.
+login(page)  # Log in.
+page.fill("#test-input", "Vad kostar det?")  # A question.
+btn(page, "Testa").click()  # Test.
+check(page.locator(".typing").count() == 0 and page.locator(".bubble-bot").count() == 1 and page.evaluate("getComputedStyle(document.querySelector('.bubble-bot')).animationName") == "none", "reduced motion: answer appears at once, no animation")  # No animation.
+browser.close()  # Done.
+
+# ---------- Computer ----------
+browser, page, errors = run({"width": 1280, "height": 900}, False)  # A computer screen with a mouse.
+login(page)  # Log in.
+test_ask(page, "Hi! Can I book with Rosemary, and how much is a balayage?")  # A test.
+axe(page, "desktop start")  # Accessible?
+page.screenshot(path=f"{SHOT}/desktop_1_start_test.png", full_page=True)  # Picture.
+open_topic(page, "Bokning")  # Open "Bokning".
+btn(page, "Visa engelska svaret").click()  # Unfold English.
+page.screenshot(path=f"{SHOT}/desktop_2_question.png", full_page=True)  # Picture.
+lnk(page, "Ändra svaret").click()  # Edit.
+page.wait_for_selector(".steps")  # The editor.
+btn(page, "Nästa").click()  # Step 2.
+btn(page, "Nästa").click()  # Step 3.
+page.screenshot(path=f"{SHOT}/desktop_3_edit_reply.png")  # Picture.
+fits(page, "desktop", 1280)  # Fits?
+page.goto(URL)  # Start page again.
+page.wait_for_selector("a.row")  # Loaded.
+page.locator(".mode-option.holiday-open").click()  # "Jag är ledig".
+check(page.evaluate("document.activeElement.id") == "holiday-date", "desktop: 'Jag är ledig' puts the cursor straight in the date box")  # Cursor in the date.
+check(not errors, "desktop: no errors" + ("" if not errors else ": " + "; ".join(errors)))  # No errors.
+browser.close()  # Done.
+
+# ---------- No settings.json ----------
+files.pop("settings.json")  # The file doesn't exist.
+browser, page, errors = run({"width": 375, "height": 812}, True)  # A phone.
+login(page)  # Log in.
+check(page.locator(".mode-option[aria-pressed=true]").count() == 0, "no settings.json: neither option shown as on")  # Unknown mode.
+check(page.locator(".mode-option.holiday-open").is_visible(), "no settings.json: holiday shown as off")  # Working.
+page.locator(".mode-option[aria-pressed]").first.click()  # Choose drafts.
+page.wait_for_selector("#mode-saved.good")  # Saved.
+check(json.loads(files["settings.json"]["text"]) == {"mode": "draft"}, "choosing drafts creates settings.json")  # Created.
+browser.close()  # Done.
+files.pop("settings.json")  # Gone again.
+browser, page, errors = run({"width": 375, "height": 812}, True)  # A phone.
+login(page)  # Log in.
+in_three = iso(datetime.date.today() + datetime.timedelta(days=3))  # A return day.
+page.locator(".mode-option.holiday-open").click()  # "Jag är ledig".
+page.fill("#holiday-date", in_three)  # Pick it.
+btn(page, "Slå på ledigt").click()  # Turn on.
+page.wait_for_selector("#holiday-saved.good")  # Saved.
+check(json.loads(files["settings.json"]["text"]) == {"mode": "draft", "holiday": {"on": True, "until": in_three}}, "holiday with no settings.json creates it, with the safe draft mode")  # Created safely.
+check(not errors, "missing settings: no errors" + ("" if not errors else ": " + "; ".join(errors)))  # No errors.
+browser.close()  # Done.
+
+# ---------- Summary ----------
+check(not emoji_found, "no emoji or symbol characters on any screen" + ("" if not emoji_found else ": " + "; ".join(emoji_found)))  # No emoji.
+check(not axe_findings, "axe accessibility scan: no problems on any screen" + ("" if not axe_findings else "".join(f"\n   [{k}] " + "\n   ".join(v) for k, v in axe_findings.items())))  # Accessible.
+answers_after = os.path.join(OUT_DIR, "answers_after.json")  # Where the page's saved answers go.
+with open(answers_after, "w", encoding="utf-8") as out:  # Write them.
+    out.write(files["answers.json"]["text"])  # The text the page saved.
+topics = rules.load_topics(answers_after)  # Load it the way the bot does.
+check(len(topics) == N and topics[-1]["title"] == "Presentkort", "bot.py loads the file the editor saved")  # The bot can use it.
+server.shutdown()  # Stop the web server.
+PW.stop()  # Stop Playwright.
+print("ALL PASSED" if not failed else f"{len(failed)} FAILED: {failed}")  # The verdict.
+print(f"Screenshots: {OUT_DIR}")  # Where to look.
+sys.exit(1 if failed else 0)  # Exit code for scripts and CI: 0 passed, 1 failed.
