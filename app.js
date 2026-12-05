@@ -39,6 +39,8 @@ const ICON_SHAPES = { // Thin line icons, drawn on a 24×24 grid: lines ("d"), c
   pencil: { d: ["M16.5 3.5a2.1 2.1 0 0 1 3 3L8 18l-4 1 1-4z", "M14 6l3 3"] }, // A pencil, for editing.
   link: { d: ["M10 14a4.5 4.5 0 0 0 6.4 0l3.2-3.2a4.5 4.5 0 0 0-6.4-6.4L12 5.6", "M14 10a4.5 4.5 0 0 0-6.4 0l-3.2 3.2a4.5 4.5 0 0 0 6.4 6.4l1.2-1.2"] }, // Chain links, for web links.
   check: { d: ["M4.5 12.5l5 5 10-11"] }, // A tick, for "done".
+  power: { d: ["M12 3v8", "M6.3 6.8a8 8 0 1 0 11.4 0"] }, // A power symbol, for switching the bot on.
+  pause: { d: ["M9 5v14", "M15 5v14"] }, // Two bars, for switching the bot off.
   send: { d: ["M22 2L11 13", "M22 2l-7 20-4-9-9-4z"] }, // A paper plane, for "the bot sends replies itself".
   close: { d: ["M6 6l12 12", "M18 6L6 18"] }, // A cross, for removing.
   sun: { c: [[12, 12, 4]], d: ["M12 2v2", "M12 20v2", "M4.9 4.9l1.4 1.4", "M17.7 17.7l1.4 1.4", "M2 12h2", "M20 12h2", "M4.9 19.1l1.4-1.4", "M17.7 6.3l1.4-1.4"] }, // A sun, for "Jag är ledig".
@@ -118,6 +120,21 @@ const TEXT = { // Every word the page shows, in everyday Swedish and English, wi
     modeSavedDraft: "Boten skriver nu utkast", // After switching to draft.
     commitModeSend: "Läge: boten skickar svar själv", // Save note, send mode.
     commitModeDraft: "Läge: boten skriver utkast", // Save note, draft mode.
+    powerTitle: "Boten är på eller av", // On/off switch heading.
+    powerHelp: "När boten är av gör den ingenting alls med din e-post: inga svar, inga utkast, inga flaggor och ingen kvällssammanfattning. Allt annat du har ställt in sparas och används igen när du slår på den.", // "?" explanation.
+    powerNow: "Just nu", // Marks the chosen option.
+    powerOn: "Boten är på", // Option: on.
+    powerOnSub: "Den tar hand om mejlen enligt inställningarna nedanför.", // Line under it.
+    powerOff: "Boten är av", // Option: off.
+    powerOffSub: "Den gör ingenting: inga svar, inga utkast, inga flaggor.", // Line under it.
+    powerSavedOn: "Boten är på igen. Den tar hand om nya mejl inom en halvtimme.", // After switching on.
+    powerSavedOff: "Boten är av. Den rör inte din e-post förrän du slår på den igen.", // After switching off.
+    powerOffNote: "Boten är av just nu. Inställningarna nedanför sparas, men används först när du slår på den igen.", // Shown while off.
+    powerConflict: "Inställningen ändrades på ett annat ställe samtidigt. Ladda om sidan och försök igen.", // Someone saved first.
+    powerUnavailable: "Det gick inte att läsa om boten är på eller av just nu. Ladda om sidan om en stund.", // settings.json unreadable.
+    commitPowerOn: "Boten på", // Save note, on.
+    commitPowerOff: "Boten av", // Save note, off.
+    testOff: "Boten är av, så ett riktigt mejl som det här får inget svar, inget utkast och ingen flagga. Slå på boten högst upp för att den ska svara igen.", // Test result while off.
     holidayTitle: "Ledighet", // Holiday switch heading.
     holidayHelp: "När du är ledig får alla som mejlar ett kort svar om att du är borta och vilken dag du är tillbaka, med länken till bokningssidan. Alla mejl flaggas så att du ser dem när du kommer tillbaka.", // Holiday "?" explanation.
     holidayOff: "Jag är ledig", // The switch, off.
@@ -284,6 +301,21 @@ const TEXT = { // Every word the page shows, in everyday Swedish and English, wi
     modeSavedDraft: "The bot now writes drafts", // After switching to draft.
     commitModeSend: "Läge: boten skickar svar själv", // Save note, send mode (kept Swedish in the history).
     commitModeDraft: "Läge: boten skriver utkast", // Save note, draft mode.
+    powerTitle: "Bot on or off", // On/off switch heading.
+    powerHelp: "When the bot is off it does nothing at all with your email: no replies, no drafts, no flags and no evening summary. Everything else you've set up is kept and used again when you switch it on.", // "?" explanation.
+    powerNow: "Right now", // Marks the chosen option.
+    powerOn: "The bot is on", // Option: on.
+    powerOnSub: "It handles emails using the settings below.", // Line under it.
+    powerOff: "The bot is off", // Option: off.
+    powerOffSub: "It does nothing: no replies, no drafts, no flags.", // Line under it.
+    powerSavedOn: "The bot is on again. It handles new emails within half an hour.", // After switching on.
+    powerSavedOff: "The bot is off. It won't touch your email until you switch it on again.", // After switching off.
+    powerOffNote: "The bot is off right now. The settings below are kept, but only used once you switch it on again.", // Shown while off.
+    powerConflict: "The setting was changed somewhere else at the same time. Reload the page and try again.", // Someone saved first.
+    powerUnavailable: "Couldn't read whether the bot is on or off right now. Reload the page in a while.", // settings.json unreadable.
+    commitPowerOn: "Boten på", // Save note, on (kept Swedish in the history).
+    commitPowerOff: "Boten av", // Save note, off (kept Swedish in the history).
+    testOff: "The bot is off, so a real email like this gets no reply, no draft and no flag. Switch the bot on at the top for it to reply again.", // Test result while off.
     holidayTitle: "Time off", // Holiday switch heading.
     holidayHelp: "While you're off, everyone who emails gets a short reply saying you're away and which day you're back, with the link to the booking page. Every email is flagged so you see it when you're back.", // Holiday "?" explanation.
     holidayOff: "I'm on holiday", // The switch, off.
@@ -411,6 +443,7 @@ const state = { // Everything the page remembers while it's open: what's the cur
   settingsSha: "", // GitHub's fingerprint of settings.json, so a mode change never overwrites a newer one; empty if the file doesn't exist yet.
   settingsStatus: "", // "ok" (read), "missing" (no file yet) or "error" (couldn't read): do we know the mode?
   confirmSend: false, // True while the "Send replies yourself?" question is showing: is she about to turn on sending?
+  powerSaved: "", // The green line under the on/off switch right after a change: did it get saved?
   modeSaved: "", // The message shown under the switch right after a change, e.g. "Boten skickar nu svar själv": did her choice get saved?
   holidayForm: false, // True while the "Vilken dag är du tillbaka?" box is open: is she choosing a return day?
   holidayDate: "", // The day picked in that box, e.g. "2026-12-27", or empty for "snart": when is she back?
@@ -819,6 +852,7 @@ function simulate(body) { // Runs a pretend email through the same steps as bot.
   const fixed = state.fixed; // The fixed texts.
   const text = stripQuoted("\n" + body); // Same as the bot: empty subject, a line break, then the text.
   const lang = isSwedish(text) ? "sv" : "en"; // Reply language.
+  if (!botIsOn()) return { kind: "off", topics: [], lang, reply: "" }; // Switched off: a real run doesn't even log in, like bot.py's run().
   const result = classify(text, usableTopics()); // The decision.
   const holiday = currentHoliday(); // Is she away?
   if (holiday) return { kind: "holiday", handoff: result.kind === "handoff", unlisted: result.unlisted || null, topics: [], lang, reply: holidayReply(lang, holiday.until) }; // Away: everyone gets the away reply; complaints only as a draft.
@@ -889,7 +923,7 @@ function show(view) { // Draws a screen for an address: what should she see now?
     } // End of starting.
   } else state.draft = null; // Any other screen: nothing being edited.
   state.view = view; // Remember the screen.
-  Object.assign(state, { confirmDelete: false, confirmCancel: false, confirmSend: false, modeSaved: "", holidayForm: false, holidayError: "", holidaySaved: "", unlistedSaved: "", unlistedUndo: "", unlistedError: "", englishOpen: false, error: "", notice: null }); // Fresh screen: close any open boxes and old messages.
+  Object.assign(state, { confirmDelete: false, confirmCancel: false, confirmSend: false, modeSaved: "", powerSaved: "", holidayForm: false, holidayError: "", holidaySaved: "", unlistedSaved: "", unlistedUndo: "", unlistedError: "", englishOpen: false, error: "", notice: null }); // Fresh screen: close any open boxes and old messages.
   render(); // Draw it.
   window.scrollTo(0, 0); // Start at the top.
 } // End of show.
@@ -1070,8 +1104,52 @@ function holidayWords(titleKey, subText, isOn) { // The words inside the big hol
   return words; // Hand them back.
 } // End of holidayWords.
 
-function renderHoliday(app) { // Draws the "Jag är ledig" switch at the very top of the start page: is she away, and until when?
-  const box = el("section", "panel"); // The holiday part.
+function botIsOn() { // Same as bot.py's read_settings: only a clear false switches the bot off: will it touch her email at all?
+  return state.settings?.on !== false; // On unless she switched it off.
+} // End of botIsOn.
+
+function renderPower(app) { // Draws the "Boten är på / av" switch at the very top of the start page: is the bot working at all?
+  const box = el("section", "panel"); // The first part of the page.
+  const heading = section(box, t("powerTitle"), t("powerHelp")); // Heading with "?".
+  if (state.settingsStatus === "error") { box.append(el("p", "note", t("powerUnavailable"))); app.append(box); return; } // Couldn't read it: say so, show no switch.
+  const on = botIsOn(); // Which option is on.
+  const group = el("div", "mode-switch"); // The two big options.
+  group.setAttribute("role", "group"); // One group of choices…
+  group.setAttribute("aria-labelledby", heading.id); // …called "Boten är på eller av".
+  for (const option of [{ on: true, icon: "power", title: "powerOn", sub: "powerOnSub" }, { on: false, icon: "pause", title: "powerOff", sub: "powerOffSub" }]) { // On first.
+    const isOn = on === option.on; // Is this the one that's chosen?
+    const choice = button("mode-option power-option", undefined, () => setPower(option.on), option.icon); // A big button with its icon.
+    choice.setAttribute("aria-pressed", String(isOn)); // Screen readers hear which one is chosen.
+    const words = el("span", "mode-text"); // Its words.
+    words.append(el("span", "mode-title", t(option.title)), el("span", "mode-sub", t(option.sub))); // Name and one plain line.
+    if (isOn) words.append(withIcon(el("span", "mode-on", t("powerNow")), "check")); // "Just nu" with a tick on the chosen one ("På nu" would read oddly on "Boten är av").
+    choice.append(words); // Words after the icon.
+    group.append(choice); // Add it.
+  } // End of the options.
+  box.append(group); // Show them.
+  const saved = el("p", state.powerSaved ? "good" : "visually-hidden", state.powerSaved); // A green "it's saved" line right under the switch.
+  saved.setAttribute("role", "status"); // Screen readers announce it when it appears.
+  saved.id = "power-saved"; // So the page can find it.
+  if (state.powerSaved) saved.prepend(lineIcon("check")); // A tick before the words.
+  box.append(saved); // Show it (empty and invisible until there is something to say).
+  if (!on) box.append(el("p", "note", t("powerOffNote"))); // While off: the settings below wait.
+  app.append(box); // Show the part.
+} // End of renderPower.
+
+function setPower(on) { // Saves on or off to settings.json, keeping every other setting: how does her choice reach the bot?
+  if (on === botIsOn() && state.settingsStatus === "ok") return; // Already like that: nothing to do.
+  const next = { mode: "draft", ...state.settings, on }; // The settings with the switch; a brand-new file also gets the safe draft mode.
+  state.powerSaved = ""; // Clear the old green line.
+  runBusy(async () => { // Save with buttons paused; off or on are both safe, so no question.
+    const saved = await saveJson(CONFIG.settingsPath, next, state.settingsSha, t(on ? "commitPowerOn" : "commitPowerOff")); // Upload with a note saying what changed.
+    if (saved.result === "ok") { Object.assign(state, { settings: next, settingsSha: saved.sha, settingsStatus: "ok", powerSaved: t(on ? "powerSavedOn" : "powerSavedOff"), testResult: null }); render(); } // Saved: the switch moves, a green line says so; an old test answer would now be wrong.
+    else if (saved.result === "badToken") logout(t("badToken")); // Key expired: back to login.
+    else showProblem(t(saved.result === "conflict" ? "powerConflict" : saved.result)); // Other problem: explain; the switch still shows the old choice.
+  }); // End of the save.
+} // End of setPower.
+
+function renderHoliday(app) { // Draws the "Jag är ledig" switch near the top of the start page: is she away, and until when?
+  const box = el("section", "block"); // The holiday part, with a hairline above it, under the on/off switch.
   section(box, t("holidayTitle"), t("holidayHelp")); // Heading with "?".
   if (state.settingsStatus === "error") { box.append(el("p", "note", t("holidayUnavailable"))); app.append(box); return; } // Couldn't read it: say so, show no switch.
   const holiday = currentHoliday(); // Is she away right now?
@@ -1178,7 +1256,8 @@ function saveHoliday(holiday, savedKey, message) { // Saves the holiday part of 
 } // End of saveHoliday.
 
 function renderList(app) { // Draws the start page: the holiday switch, the draft/send switch, the test conversation, then the list of questions: what does she see first?
-  renderHoliday(app); // "Jag är ledig" comes first.
+  renderPower(app); // "Boten är på / av" comes first.
+  renderHoliday(app); // Then "Jag är ledig".
   renderModeSwitch(app); // Then how the bot replies.
   const test = el("section", "block"); // The test box, with a hairline above it.
   section(test, t("testTitle"), t("testHelp")); // Heading with "?".
@@ -1332,6 +1411,7 @@ function renderTestResult(result) { // Draws the test as a short conversation: h
   const asked = el("div", "bubble bubble-customer", result.asked); // What she typed, as the customer's bubble.
   asked.setAttribute("translate", "no"); // Never auto-translated.
   thread.append(asked); // Show it.
+  if (result.kind === "off") { box.append(thread, el("p", "note", t("testOff")), el("p", "hint", t("testNothingSent"))); return box; } // Switched off: no reply at all, and why.
   if (state.testTyping) { // The bot is "writing".
     const dots = el("div", "typing"); // The dots bubble.
     dots.setAttribute("role", "img"); // One picture for screen readers…

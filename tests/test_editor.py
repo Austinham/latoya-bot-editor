@@ -250,7 +250,7 @@ check(page.get_attribute("a.row >> nth=0", "href") == "#fraga/booking", "rows ar
 check(page.evaluate("[...document.querySelectorAll('.row-icon, .row-chevron')].every(n => n.getAttribute('aria-hidden') === 'true')"), "decorative pictures hidden from screen readers")  # Icons hidden.
 
 # ---------- Draft/send switch ----------
-check(page.locator("main section").nth(0).locator("h2").inner_text() == "Ledighet" and page.locator("main section").nth(1).locator("h2").inner_text() == "Hur boten svarar", "holiday switch first, draft/send switch second on the start page")  # Order.
+check([page.locator("main section").nth(i).locator("h2").inner_text() for i in range(3)] == ["Boten är på eller av", "Ledighet", "Hur boten svarar"], "on/off switch first, then holiday, then draft/send on the start page")  # Order.
 check(opt(page, "Boten skriver utkast").get_attribute("aria-pressed") == "true" and opt(page, "Boten skickar svar själv").get_attribute("aria-pressed") == "false" and "På nu" in opt(page, "Boten skriver utkast").inner_text(), "switch shows drafts is on now")  # Starts on drafts.
 check(min(page.evaluate("[...document.querySelectorAll('.mode-option')].map(b => b.getBoundingClientRect().height)")) >= 80, "switch options are big (80px+)")  # Big targets.
 n0 = repo["n"]  # Saves so far.
@@ -286,6 +286,45 @@ repo["mode"] = "ok"  # Normal again.
 page.reload()  # Reload the page.
 page.wait_for_selector("a.row")  # Start page.
 check(page.locator(".error").count() == 0, "message gone after reload")  # Clean.
+
+# ---------- On/off switch ----------
+def power(page, name):  # The on/off option with this title.
+    return page.locator(".power-option", has=page.locator(".mode-title", has_text=name))  # Found by its words.
+
+
+before_power = settings()  # Every setting before switching off.
+check(power(page, "Boten är på").get_attribute("aria-pressed") == "true" and "Just nu" in power(page, "Boten är på").inner_text() and "on" not in before_power, "no 'on' in settings.json yet: the switch shows the bot as on")  # On by default.
+check(min(page.locator(".power-option").evaluate_all("bs => bs.map(b => b.getBoundingClientRect().height)")) >= 80, "on/off options are big (80px+)")  # Big targets.
+n0 = repo["n"]  # Saves so far.
+power(page, "Boten är av").click()  # Switch off.
+page.wait_for_selector("#power-saved.good")  # The green line.
+check(page.locator(".confirm").count() == 0 and repo["n"] == n0 + 1 and repo["commits"][-1] == "Boten av", "switching off: no question, saved at once with the note 'Boten av'")  # Saved.
+check(settings() == {**before_power, "on": False}, "settings.json: only 'on' changed; mode, holiday and summary exactly as before")  # Other settings unchanged.
+check(page.inner_text("#power-saved") == "Boten är av. Den rör inte din e-post förrän du slår på den igen." and "används först när du slår på den igen" in page.inner_text("main section >> nth=0"), "green line under the switch, and a note that the settings below wait")  # Explained.
+check(power(page, "Boten är av").get_attribute("aria-pressed") == "true" and "Just nu" in power(page, "Boten är av").inner_text() and power(page, "Boten är på").get_attribute("aria-pressed") == "false", "switch now shows the bot as off, marked 'Just nu'")  # Switch moved.
+with open(settings_check := os.path.join(OUT_DIR, "settings_check.json"), "w", encoding="utf-8") as out:  # A copy of the saved settings for bot.py.
+    out.write(files["settings.json"]["text"])  # The saved text.
+check(bot.read_settings(settings_check)["on"] is False, "bot.py reads the saved switch as off")  # The bot agrees.
+page.evaluate("scrollTo(0, 0)")  # Back to the top.
+page.screenshot(path=f"{SHOT}/phone_12_bot_off_top.png")  # Picture of the switch while off.
+r = test_ask(page, "Vad kostar en klippning?")  # A normal question.
+check("Boten är av" in r and "inget svar, inget utkast och ingen flagga" in r and page.locator(".bubble-bot").count() == 0 and page.evaluate("b => simulate(b).kind", "Jag är missnöjd") == "off", "test box while off: no reply at all, even for complaints, and says why")  # Nothing.
+axe(page, "bot off")  # Accessible?
+page.screenshot(path=f"{SHOT}/phone_12_bot_off.png")  # Picture.
+fits(page, "bot off")  # Fits?
+power(page, "Boten är av").click()  # Tap the option that's already on.
+check(repo["n"] == n0 + 1, "tapping the chosen option again saves nothing")  # No double save.
+repo["mode"] = "conflict"  # Pretend someone else saves first.
+power(page, "Boten är på").click()  # Try to switch on.
+page.wait_for_selector(".error")  # The problem message.
+check("Inställningen ändrades på ett annat ställe" in page.inner_text(".error") and settings()["on"] is False and power(page, "Boten är av").get_attribute("aria-pressed") == "true", "conflict: clear message, still off, nothing overwritten")  # Safe.
+repo["mode"] = "ok"  # Normal again.
+page.reload()  # Reload.
+page.wait_for_selector("a.row")  # Start page.
+power(page, "Boten är på").click()  # Switch on.
+page.wait_for_selector("#power-saved.good")  # Saved.
+check(settings() == {**before_power, "on": True} and repo["commits"][-1] == "Boten på" and page.locator(".note", has_text="Boten är av just nu").count() == 0, "switching on: saved with 'Boten på', other settings unchanged, off note gone")  # On again.
+check("hamnar i Utkast" in test_ask(page, "Vad kostar en klippning?"), "test box answers normally again")  # Normal.
 
 # ---------- Holiday switch ----------
 today = datetime.date.today()  # Today.
@@ -720,11 +759,18 @@ browser.close()  # Done.
 files.pop("settings.json")  # The file doesn't exist.
 browser, page, errors = run({"width": 375, "height": 812}, True)  # A phone.
 login(page)  # Log in.
-check(page.locator(".mode-option[aria-pressed=true]").count() == 0, "no settings.json: neither option shown as on")  # Unknown mode.
+check(page.locator(".mode-option:not(.power-option)[aria-pressed=true]").count() == 0 and page.locator(".power-option[aria-pressed=true]").inner_text().startswith("Boten är på"), "no settings.json: neither draft nor send shown as on; the bot shown as on, like bot.py")  # Unknown mode.
 check(page.locator(".mode-option.holiday-open").is_visible(), "no settings.json: holiday shown as off")  # Working.
-page.locator(".mode-option[aria-pressed]").first.click()  # Choose drafts.
+page.locator(".mode-option:not(.power-option)[aria-pressed]").first.click()  # Choose drafts.
 page.wait_for_selector("#mode-saved.good")  # Saved.
 check(json.loads(files["settings.json"]["text"]) == {"mode": "draft"}, "choosing drafts creates settings.json")  # Created.
+browser.close()  # Done.
+files.pop("settings.json")  # Gone again.
+browser, page, errors = run({"width": 375, "height": 812}, True)  # A phone.
+login(page)  # Log in.
+page.locator(".power-option", has_text="Boten är av").click()  # Switch off with no settings.json.
+page.wait_for_selector("#power-saved.good")  # Saved.
+check(json.loads(files["settings.json"]["text"]) == {"mode": "draft", "on": False}, "switching off with no settings.json creates it, with the safe draft mode")  # Created safely.
 browser.close()  # Done.
 files.pop("settings.json")  # Gone again.
 browser, page, errors = run({"width": 375, "height": 812}, True)  # A phone.
