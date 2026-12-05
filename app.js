@@ -18,6 +18,7 @@ const LINKS = [ // Links she uses often, shown as named buttons instead of long 
   { label: "Bokningssidan", url: "https://www.bokadirekt.se/places/latoya-har-skonhet-59717" }, // The salon's booking page.
   { label: "Prislistan", url: "https://latoya.se/priser/" }, // The price list.
   { label: "Utbildningssidan", url: "https://latoya.se/utbildning/" }, // The courses page.
+  { label: "Kontaktsidan", url: "https://latoya.se/kontakt/" }, // The contact page with the address.
 ]; // End of the named links.
 const ICON_SHAPES = { // Thin line icons, drawn on a 24×24 grid: lines ("d"), circles ("c": x, y, radius) and rectangles ("r": x, y, width, height, rounding). Which shapes make each icon?
   calendar: { r: [[3, 5, 18, 16, 2]], d: ["M3 10h18", "M8 3v4", "M16 3v4"] }, // A calendar page, for booking.
